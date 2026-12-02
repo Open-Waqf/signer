@@ -231,6 +231,23 @@ After a live session, run `npm run android:run` once so the phone has a normal b
 First time only: Settings → About phone → tap "Build number" 7 times, then Developer
 options → USB debugging on, plug in, tap "Allow".
 
+**Over Wi-Fi (no cable):** phone and computer on the same Wi-Fi. On the phone: Developer
+options → Wireless debugging on → "Pair device with pairing code". Use the `adb` from the
+Android SDK (`~/Android/Sdk/platform-tools/adb`): an older system `adb` (for example
+version 34 from the Linux package) fails to pair. Stop the old one first so the two do not
+clash.
+
+```bash
+adb kill-server                                   # the system adb, if it is running
+~/Android/Sdk/platform-tools/adb pair <ip>:<pairing-port> <code>
+~/Android/Sdk/platform-tools/adb mdns services    # shows <ip>:<connect-port> (_adb-tls-connect)
+~/Android/Sdk/platform-tools/adb connect <ip>:<connect-port>
+```
+
+If an emulator is also known, `cap run` asks which device to use: pass the phone, for
+example `npm run android:run -- --target <device name from adb devices>`. The project's
+scripts already put the SDK's `adb` first. Turn Wireless debugging off when you are done.
+
 ### App icons
 
 Icons are generated from `assets/` only when they change. The tool is not installed; run it with npx:
