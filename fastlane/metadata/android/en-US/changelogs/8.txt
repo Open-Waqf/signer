@@ -1,0 +1,5 @@
+Version 1.1
+• Your drawn signature now looks like real pen ink: thinner when you write fast, thicker when you slow down, with natural ends
+• Real ink colours (ballpoint blue, ink black)
+• On the saved PDF, signatures blend with the printed text like ink instead of covering it
+• Security update for certificate signing
