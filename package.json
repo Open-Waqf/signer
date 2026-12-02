@@ -24,19 +24,19 @@
     "test:android": "node scripts/test-android.mjs"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.5.3",
-    "@playwright/test": "1.64.0",
+    "@capacitor/cli": "^8.6.3",
+    "@playwright/test": "1.65.1",
     "@types/node": "^26.6.11",
     "@types/qrcode": "^1.5.6",
     "typescript": "6.0.3",
-    "vite": "^8.3.5",
+    "vite": "^8.4.0",
     "vite-plugin-pwa": "^2.0.0"
   },
   "dependencies": {
-    "@capacitor/android": "^8.5.3",
+    "@capacitor/android": "^8.6.3",
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.5.3",
-    "@capacitor/filesystem": "^8.1.4",
+    "@capacitor/filesystem": "^8.1.6",
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/share": "^8.0.3",
     "@capacitor/status-bar": "8.0.4",
@@ -45,7 +45,7 @@
     "@signpdf/signpdf": "^3.3.0",
     "buffer": "6.0.3",
     "lit": "3.3.3",
-    "node-forge": "1.4.2",
+    "node-forge": "1.4.4",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438",
     "qrcode": "^1.5.4"
