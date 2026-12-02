@@ -1301,7 +1301,7 @@ test.describe.serial('🛡️ Open Waqf Signer: robust UX & Navigation Audit', (
         const inkBefore = await sigPad.evaluate(countInk);
         expect(inkBefore).toBeGreaterThan(0);
 
-        await page.getByTestId('color-#1447e6').click();
+        await page.getByTestId('color-#1d3b8f').click();
 
         // Regression: selecting a colour used to clearRect the whole canvas.
         const inkAfter = await sigPad.evaluate(countInk);

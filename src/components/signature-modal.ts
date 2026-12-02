@@ -5,6 +5,7 @@ import {sharedStyles} from '../styles/shared-styles';
 import {TranslationKey} from '../i18n/locales';
 import {HapticService} from '../lib/haptic-service';
 import type {DrawnSignaturePayload} from '../types';
+import {savedInkColor, strokeWidths, type PenPoint} from '../domain/pen-stroke';
 import {
     clearLastUsed,
     loadLastUsed,
@@ -14,11 +15,13 @@ import {
 } from '../lib/preset-store';
 import './owq-modal';
 
+// Real ink colours (a ballpoint blue, an ink black), not bright screen colours, so a
+// printed signature looks written, not pasted.
 const INK_COLORS: Array<{ value: string; labelKey: TranslationKey }> = [
-    {value: '#1a1a2e', labelKey: 'inkDark'},
-    {value: '#1447e6', labelKey: 'inkBlue'},
-    {value: '#c0392b', labelKey: 'inkRed'},
-    {value: '#1e8449', labelKey: 'inkGreen'},
+    {value: '#1f2230', labelKey: 'inkDark'},
+    {value: '#1d3b8f', labelKey: 'inkBlue'},
+    {value: '#a8262e', labelKey: 'inkRed'},
+    {value: '#1f6b3a', labelKey: 'inkGreen'},
 ];
 
 // Typed signature: handwriting fonts bundled with the app (works offline), loaded only
@@ -66,7 +69,7 @@ interface SignaturePreset {
 export class SignatureModal extends LitElement {
     @query('canvas') canvas!: HTMLCanvasElement;
     @property() mode: 'signature' | 'initials' = 'signature';
-    @state() private inkColor = localStorage.getItem('signer_ink_color') ?? '#1a1a2e';
+    @state() private inkColor = savedInkColor(localStorage.getItem('signer_ink_color'));
     @state() private presets: SignaturePreset[] = [];
     @state() private showSaveNameRow = false;
     @state() private saveNameValue = '';
@@ -76,7 +79,10 @@ export class SignatureModal extends LitElement {
 
     private isDrawing = false;
     private ctx: CanvasRenderingContext2D | null = null;
-    private points: { x: number, y: number }[] = [];
+    private points: PenPoint[] = [];
+    private strokeBase: ImageData | null = null;
+    /** Normal pen width in canvas pixels (set with the pad size). */
+    private penBase = 12;
     private hasCommittedStroke = false;
     private _resizeHandler: (() => void) | null = null;
     private _pointerDownHandler: ((e: PointerEvent) => void) | null = null;
@@ -499,6 +505,7 @@ export class SignatureModal extends LitElement {
                 this.ctx.lineJoin = 'round';
                 this.ctx.lineCap = 'round';
                 this.ctx.lineWidth = 4 * ratio;
+                this.penBase = 4 * ratio;
                 this.ctx.fillStyle = this.inkColor;
                 this.ctx.strokeStyle = this.inkColor;
                 if (this.entryMode === 'type' && this.typedText.trim()) {
@@ -579,6 +586,55 @@ export class SignatureModal extends LitElement {
         };
     }
 
+    private penPoint(e: { clientX: number, clientY: number, timeStamp?: number, pressure?: number, pointerType?: string }): PenPoint {
+        const pos = this.getMousePos(e);
+        return {
+            ...pos,
+            t: e.timeStamp ?? performance.now(),
+            pressure: e.pointerType === 'pen' ? e.pressure : undefined,
+        };
+    }
+
+    /** Canvas pixels per screen pixel (the pad is drawn at 3x for sharpness). */
+    private get padScale() {
+        const rect = this.canvas.getBoundingClientRect();
+        return rect.width > 0 ? this.canvas.width / rect.width : 1;
+    }
+
+    /** Draw points[from..] of the stroke with pen widths (each segment its own width). */
+    private paintStroke(points: PenPoint[], from: number, taperEnd: boolean) {
+        const ctx = this.ctx;
+        if (!ctx || points.length < 2) return;
+        const widths = strokeWidths(points, this.penBase, this.padScale, taperEnd);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = this.inkColor;
+        const mid = (a: PenPoint, b: PenPoint) => ({x: (a.x + b.x) / 2, y: (a.y + b.y) / 2});
+        for (let i = Math.max(1, from); i < points.length; i++) {
+            const a = points[i - 1];
+            const b = points[i];
+            ctx.lineWidth = (widths[i - 1] + widths[i]) / 2;
+            ctx.beginPath();
+            if (i === 1) {
+                ctx.moveTo(a.x, a.y);
+                ctx.lineTo(mid(a, b).x, mid(a, b).y);
+            } else {
+                const m1 = mid(points[i - 2], a);
+                ctx.moveTo(m1.x, m1.y);
+                ctx.quadraticCurveTo(a.x, a.y, mid(a, b).x, mid(a, b).y);
+            }
+            ctx.stroke();
+            if (i === points.length - 1) {
+                // The smoothing stops at the last midpoint: draw on to where the pen is.
+                ctx.lineWidth = widths[i];
+                ctx.beginPath();
+                ctx.moveTo(mid(a, b).x, mid(a, b).y);
+                ctx.lineTo(b.x, b.y);
+                ctx.stroke();
+            }
+        }
+    }
+
     setupEvents() {
         this._pointerDownHandler = (e: PointerEvent) => {
             if (this.entryMode === 'type') return; // the pad only shows the typed name
@@ -614,62 +670,39 @@ export class SignatureModal extends LitElement {
     start(e: { clientX: number, clientY: number }) {
         this.isDrawing = true;
         this.hasCommittedStroke = false;
-        this.points = [];
-        if (this.ctx) {
-            this.ctx.fillStyle = this.inkColor;
-            this.ctx.strokeStyle = this.inkColor;
-        }
-        const pos = this.getMousePos(e);
-        this.points.push(pos);
+        this.points = [this.penPoint(e)];
+        // The page before this stroke: on release the whole stroke is drawn again, so its
+        // end can narrow like a lifted pen (the end is only known on release).
+        this.strokeBase = this.ctx && this.canvas.width > 0
+            ? this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height)
+            : null;
     }
 
     draw(e: { clientX: number, clientY: number }) {
         if (!this.isDrawing || !this.ctx) return;
-        const pos = this.getMousePos(e);
+        const point = this.penPoint(e);
         if (!this.hasCommittedStroke) {
             const origin = this.points[0];
             if (!origin) return;
-            const dx = pos.x - origin.x;
-            const dy = pos.y - origin.y;
+            const dx = point.x - origin.x;
+            const dy = point.y - origin.y;
             if ((dx * dx) + (dy * dy) < MIN_STROKE_DISTANCE * MIN_STROKE_DISTANCE) {
                 return;
             }
-
             this.hasCommittedStroke = true;
             this.isDirty = true;
-            this.points.push(pos);
-            this.ctx.beginPath();
-            this.ctx.moveTo(origin.x, origin.y);
-            this.ctx.lineTo(pos.x, pos.y);
-            this.ctx.stroke();
-            return;
         }
-
-        this.points.push(pos);
-        if (this.points.length > 2) {
-            const [p1, p2, p3] = this.points.slice(-3);
-            const mid1 = {x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2};
-            const mid2 = {x: (p2.x + p3.x) / 2, y: (p2.y + p3.y) / 2};
-            this.ctx.beginPath();
-            this.ctx.moveTo(mid1.x, mid1.y);
-            this.ctx.quadraticCurveTo(p2.x, p2.y, mid2.x, mid2.y);
-            this.ctx.stroke();
-        }
+        this.points.push(point);
+        // Live: draw only the newest segment, end not narrowed yet.
+        this.paintStroke(this.points, this.points.length - 1, false);
     }
 
     stop() {
-        // The quadratic smoothing only draws up to the midpoint of the last two
-        // points, so the tail to the actual pen-up position was never rendered and
-        // strokes ended a few pixels short. Draw that final segment on release.
         if (this.isDrawing && this.hasCommittedStroke && this.ctx && this.points.length >= 2) {
-            const pPrev = this.points[this.points.length - 2];
-            const pLast = this.points[this.points.length - 1];
-            const mid = {x: (pPrev.x + pLast.x) / 2, y: (pPrev.y + pLast.y) / 2};
-            this.ctx.beginPath();
-            this.ctx.moveTo(mid.x, mid.y);
-            this.ctx.lineTo(pLast.x, pLast.y);
-            this.ctx.stroke();
+            if (this.strokeBase) this.ctx.putImageData(this.strokeBase, 0, 0);
+            this.paintStroke(this.points, 1, true);
         }
+        this.strokeBase = null;
         this.isDrawing = false;
         this.points = [];
         this.hasCommittedStroke = false;

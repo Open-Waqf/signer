@@ -52,6 +52,9 @@ device.
 * **Responsive design:** One interface (Web Components, Lit) for phones and desktops, respecting phone safe areas.
 * **Beginner-friendly:** Opens with the essentials (signature, date, stamp, Finish); **More Tools** reveals initials,
   text, certificate signing and the footer and audit-page options.
+* **Looks like real ink:** A drawn line gets thinner where you move fast, thicker where you slow down, and narrows
+  where it starts and ends (a stylus uses its pressure). Inks are real pen colours, and in the saved PDF signatures,
+  stamps and text blend with the page like ink instead of covering it.
 * **Typed signature:** Type your name instead of drawing it, in a handwriting style (Latin script or Arabic Ruqaa).
   The fonts ship with the app, so it works offline.
 * **Dates your way:** Day/month/year numbers, written out in your language, or Hijri (Umm al-Qura calendar; the text
