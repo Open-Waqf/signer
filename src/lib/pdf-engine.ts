@@ -1,5 +1,5 @@
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
-import {PDFDocument, type PDFImage, rgb, StandardFonts} from 'pdf-lib';
+import {BlendMode, PDFDocument, type PDFImage, rgb, StandardFonts} from 'pdf-lib';
 import pdfWorker from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import {Annotation, CertificateSigningConfig, SignaturePayload} from '../types';
 import {appendAuditPage, removeTrailingAuditPages, textToImage} from './pdf/audit-page-service';
@@ -241,8 +241,13 @@ export class PdfEngine {
             const frame = shownFrame(page);
             const {width, height} = frame;
             // Draw a w x h image whose top-left corner is at (left, top) of the shown page.
+            // Multiply: where ink crosses printed text or lines both stay visible, like real
+            // ink on paper, instead of a picture pasted on top.
             const drawShown = (image: PDFImage, left: number, top: number, w: number, h: number) =>
-                page.drawImage(image, {...frame.toPage(left, height - top - h), width: w, height: h, rotate: frame.rotate});
+                page.drawImage(image, {
+                    ...frame.toPage(left, height - top - h), width: w, height: h, rotate: frame.rotate,
+                    blendMode: BlendMode.Multiply,
+                });
 
             if ((ann.type === 'date' || ann.type === 'identity') && ann.data) {
                 const normalized = ann.data.replace(/\u200E/g, '').trim();
