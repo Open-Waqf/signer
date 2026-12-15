@@ -76,6 +76,10 @@ Do not upgrade these, and decline any tool (npm, Dependabot) that offers to.
   `android/app/src/main/assets/public`, and the tests fail.
 - Node 22 or newer (`.nvmrc`, `engines` in `package.json`): the Capacitor 8 CLI needs it.
 - Keep the `@capacitor/*` packages on the same minor version (for example all 8.5.x).
+- The Android app is shrunk by R8 (`minifyEnabled true` in `android/app/build.gradle`, for
+  Signer Dev and for the release). Turned on in Dec 2026 and not tested on a phone yet: see
+  the note in that file before the next release. After adding or updating a native plugin,
+  test it in Signer Dev: a plugin that R8 breaks fails there too.
 
 ## Other exact versions (no known trap)
 
