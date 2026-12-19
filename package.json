@@ -24,7 +24,7 @@
     "test:android": "node scripts/test-android.mjs"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.6.3",
+    "@capacitor/cli": "^8.7.1",
     "@playwright/test": "1.65.1",
     "@types/node": "^26.6.11",
     "@types/qrcode": "^1.5.6",
