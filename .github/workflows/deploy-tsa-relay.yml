@@ -9,6 +9,10 @@ on:
       - '.github/workflows/deploy-tsa-relay.yml'
   workflow_dispatch:
 
+# Only reads the code; the deploy uses the Cloudflare token, not GitHub's.
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest

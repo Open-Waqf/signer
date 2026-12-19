@@ -90,26 +90,24 @@ class I18nService {
         // 1. Browser Title
         document.title = title;
 
-        // 2. Meta Tags Helper
-        const setMeta = (selector: string, value: string) => {
-            let element = document.querySelector(selector);
+        // 2. Meta Tags Helper: attribute and key are given directly (no selector parsing).
+        const setMeta = (attr: 'name' | 'property', key: string, value: string) => {
+            let element = document.head.querySelector(`meta[${attr}="${key}"]`);
             if (!element) {
                 element = document.createElement('meta');
-                // Parse selector to create element (simple version)
-                if (selector.includes('name')) element.setAttribute('name', selector.split('=')[1].replace(']', '').replace(/['"]/g, ''));
-                if (selector.includes('property')) element.setAttribute('property', selector.split('=')[1].replace(']', '').replace(/['"]/g, ''));
+                element.setAttribute(attr, key);
                 document.head.appendChild(element);
             }
             element.setAttribute('content', value);
         };
 
         // 3. Update Standard & Social Tags
-        setMeta('meta[name="description"]', desc);
-        setMeta('meta[property="og:title"]', title);
-        setMeta('meta[property="og:description"]', desc);
-        setMeta('meta[property="og:locale"]', this.currentLang);
-        setMeta('meta[name="twitter:title"]', title);
-        setMeta('meta[name="twitter:description"]', desc);
+        setMeta('name', 'description', desc);
+        setMeta('property', 'og:title', title);
+        setMeta('property', 'og:description', desc);
+        setMeta('property', 'og:locale', this.currentLang);
+        setMeta('name', 'twitter:title', title);
+        setMeta('name', 'twitter:description', desc);
     }
 }
 

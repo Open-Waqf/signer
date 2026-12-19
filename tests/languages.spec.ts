@@ -19,3 +19,18 @@ for (const lang of ['en', 'ar', 'fr', 'es', 'it']) {
         await expect(page.getByTestId('btn-exit')).toBeVisible();
     });
 }
+
+test('27.3 The page meta tags follow the language, one tag each @phone', async ({page}) => {
+    await page.goto('/?lang=fr');
+    const meta = () => page.evaluate(() => ({
+        description: document.querySelectorAll('meta[name="description"]').length,
+        ogLocale: document.querySelector('meta[property="og:locale"]')?.getAttribute('content'),
+        ogTitle: document.querySelector('meta[property="og:title"]')?.getAttribute('content'),
+    }));
+    await expect.poll(async () => (await meta()).ogLocale).toBe('fr');
+    await page.getByTestId('select-lang-home').selectOption('ar');
+    await expect.poll(async () => (await meta()).ogLocale).toBe('ar');
+    const m = await meta();
+    expect(m.description).toBe(1);
+    expect(m.ogTitle).toBeTruthy();
+});
