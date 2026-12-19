@@ -33,9 +33,9 @@
     "vite-plugin-pwa": "^2.0.0"
   },
   "dependencies": {
-    "@capacitor/android": "^8.6.3",
+    "@capacitor/android": "^8.7.1",
     "@capacitor/app": "^8.1.2",
-    "@capacitor/core": "^8.5.3",
+    "@capacitor/core": "^8.7.1",
     "@capacitor/filesystem": "^8.1.6",
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/share": "^8.0.3",
