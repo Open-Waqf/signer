@@ -452,6 +452,10 @@ app-root {
     font-size: 0.85rem;
 }
 
+.footer-links-play {
+    margin-top: 0;
+}
+
 .footer-link {
     color: var(--text-sub);
     text-decoration: none;

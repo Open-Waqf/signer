@@ -27,7 +27,7 @@ import {
 import {groupedHashPreview} from './domain/hash';
 import {verifyAnswer} from './features/verify/verify-state';
 import {preferences} from './lib/preferences';
-import {isNativeOrSmallViewport, isNativePlatform} from './lib/runtime-platform';
+import {isNativeOrSmallViewport, isNativePlatform, PLAY_URL, showPlayLink} from './lib/runtime-platform';
 import {requestStoragePersistence} from './lib/storage-persistence';
 import {clearDraft, readDraft, readDraftInfo} from './lib/draft-store';
 
@@ -628,6 +628,13 @@ export class AppRoot extends LitElement {
                                 ${i18n.t('shareApp')}
                             </button>
                         </div>
+                        <!-- On its own line: as a fourth link in the row above, the row wraps on a phone. -->
+                        ${showPlayLink() ? html`
+                            <div class="footer-links footer-links-play">
+                                <a href=${PLAY_URL} target="_blank" rel="noopener noreferrer" class="footer-link"
+                                   data-testid="link-play">${i18n.t('getOnPlay')}</a>
+                            </div>
+                        ` : ''}
                     </div>
 
                     ${this.renderHomeFeatures()}

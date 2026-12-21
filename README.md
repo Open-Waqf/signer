@@ -72,7 +72,8 @@ device.
 ### 🌍 Universal Access
 
 * **Offline first (PWA):** Installs from the browser on Android, iOS, Windows and Mac, and works without internet.
-* **Android app:** On Google Play. PDFs open in Signer from file managers and other apps with **Open with** or
+* **Android app:** On [Google Play](https://play.google.com/store/apps/details?id=org.openwaqf.signer). The
+  website links to it at the bottom of the home screen, except on an iPhone or iPad. PDFs open in Signer from file managers and other apps with **Open with** or
   **Share**.
 * **Web share target:** The installed web app accepts PDFs shared from other apps (Android and Windows).
 * **Languages:** English, Arabic (right-to-left), French, Spanish and Italian. The Spanish and Italian texts still
