@@ -11,6 +11,7 @@ export const config = {
 export const resources = {
     en: {
         appTitle: "Open Signer",
+        pageTitle: "Open Signer: sign a PDF free, offline, no account",
         appDesc: "Sign PDFs offline securely. Free, private, open source tool for signatures and dates.",
         zoomIn: "Zoom In",
         zoomOut: "Zoom Out",
@@ -237,6 +238,7 @@ export const resources = {
     },
     ar: {
         appTitle: "الموقّع المفتوح",
+        pageTitle: "الموقّع المفتوح: وقّع ملف PDF مجاناً، بلا إنترنت وبلا حساب",
         appDesc: "وقّع مستندات PDF بأمان وبدون اتصال. أداة مجانية ومفتوحة المصدر.",
         zoomIn: "تكبير",
         zoomOut: "تصغير",
@@ -460,6 +462,7 @@ export const resources = {
     },
     fr: {
         appTitle: "Open Signer",
+        pageTitle: "Open Signer : signer un PDF gratuit, sans inscription",
         appDesc: "Signez vos PDF hors ligne en toute sécurité. Outil gratuit et privé.",
         zoomIn: "Zoom Avant",
         zoomOut: "Zoom Arrière",
@@ -683,6 +686,7 @@ export const resources = {
     },
     es: {
         appTitle: "Open Signer",
+        pageTitle: "Open Signer: firmar PDF gratis, sin registro, sin conexión",
         appDesc: "Firma PDF sin conexión y de forma segura. Herramienta gratuita, privada y de código abierto para firmas y fechas.",
         zoomIn: "Acercar",
         zoomOut: "Alejar",
@@ -901,6 +905,7 @@ export const resources = {
     },
     it: {
         appTitle: "Open Signer",
+        pageTitle: "Open Signer: firma PDF gratis, offline, senza registrazione",
         appDesc: "Firma PDF offline in modo sicuro. Strumento gratuito, privato e open source per firme e date.",
         zoomIn: "Ingrandisci",
         zoomOut: "Riduci",

@@ -23,7 +23,7 @@ export default defineConfig({
                 maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
             },
             manifest: {
-                name: 'Open Waqf Signer',
+                name: 'Open Signer',
                 short_name: 'Signer',
                 start_url: "/",
                 description: 'Secure, Offline, Free PDF Signer.',

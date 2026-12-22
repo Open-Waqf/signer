@@ -84,7 +84,7 @@ class I18nService {
     }
 
     private updateMeta() {
-        const title = this.t('appTitle');
+        const title = this.t('pageTitle');
         const desc = this.t('appDesc') || "Secure, Offline, Free PDF Signer."; // Ensure this key exists in locales
 
         // 1. Browser Title
@@ -108,6 +108,15 @@ class I18nService {
         setMeta('property', 'og:locale', this.currentLang);
         setMeta('name', 'twitter:title', title);
         setMeta('name', 'twitter:description', desc);
+
+        // 4. Canonical address: the home page, or the home page in the language its address
+        //    names (/?lang=fr). Each language is then a page of its own, as public/sitemap.xml
+        //    lists them. English is the home page itself.
+        const home = 'https://sign.open-waqf.org/';
+        const urlLang = new URLSearchParams(window.location.search).get('lang');
+        const canonical = urlLang === this.currentLang && urlLang !== 'en' ? `${home}?lang=${urlLang}` : home;
+        document.head.querySelector('link[rel="canonical"]')?.setAttribute('href', canonical);
+        setMeta('property', 'og:url', canonical);
     }
 }
 

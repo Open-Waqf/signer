@@ -76,6 +76,9 @@ device.
   website links to it at the bottom of the home screen, except on an iPhone or iPad. PDFs open in Signer from file managers and other apps with **Open with** or
   **Share**.
 * **Web share target:** The installed web app accepts PDFs shared from other apps (Android and Windows).
+* **Search engines:** The website and Google Play name the app "Open Signer". `public/sitemap.xml` lists one page
+  per language (`/`, `/?lang=ar`, `/?lang=fr`, `/?lang=es`, `/?lang=it`), and the app gives each one its own
+  title, description and canonical address (`updateMeta` in `src/lib/i18n-service.ts`).
 * **Languages:** English, Arabic (right-to-left), French, Spanish and Italian. The Spanish and Italian texts still
   need a review by a native speaker.
 
