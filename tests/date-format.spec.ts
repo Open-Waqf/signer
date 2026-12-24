@@ -1,6 +1,7 @@
 // date-format.spec.ts: a placed date in three formats, with Hijri (step 5).
 import {devices, expect, test, type Page} from '@playwright/test';
 import {tid} from './support/ui';
+import {formatSigningDate} from '../src/domain/date-format';
 
 async function openSample(page: Page) {
     await page.goto('/');
@@ -10,13 +11,9 @@ async function openSample(page: Page) {
 
 const dates = (page: Page) => page.locator('pdf-workspace [data-testid^="annotation-"] .text-content');
 
-/** What the browser's own calendar says for today, in the page's language. */
-const expected = (page: Page, format: 'long' | 'hijri') => page.evaluate((f) => {
-    const lang = document.documentElement.lang || 'en';
-    const loc = lang.startsWith('en') ? 'en-GB' : lang.slice(0, 2);
-    return new Intl.DateTimeFormat(`${loc}${f === 'hijri' ? '-u-ca-islamic-umalqura' : ''}`,
-        {day: 'numeric', month: 'long', year: 'numeric', numberingSystem: 'latn'}).format(new Date());
-}, format);
+/** Today, written out in the page's language (Gregorian: the browser's names; Hijri: ours). */
+const expected = (page: Page, format: 'long' | 'hijri') => page.evaluate(() => document.documentElement.lang || 'en')
+    .then((lang) => formatSigningDate(new Date(), lang, format));
 
 test.describe('22. Date formats', () => {
     test('22.1 The date is day/month/year numbers by default', async ({page}) => {
@@ -137,4 +134,37 @@ test.describe('22. Date formats', () => {
         await doc.loadingTask.destroy();
         expect(ink, 'the date image is not blank').toBeGreaterThan(100);
     });
+
+    test('22.8 A phone without Hijri month names still gets the right Hijri date (never a Gregorian month or BC)', async ({page}) => {
+        // Android's WebView: for the Hijri calendar, en/fr/es/it get the Gregorian month name
+        // and era ("15 July 1448 BC"). Make the test browser do the same.
+        await page.addInitScript(() => {
+            const Real = Intl.DateTimeFormat;
+            const fake = function (this: any, locale: any, opts: any) {
+                const real = new Real(locale, opts);
+                if (!/islamic/.test(String(locale)) || opts?.month !== 'long') return real;
+                const greg = new Real(String(locale).split('-u-')[0], {month: 'long'});
+                const parts = (d: Date) => real.formatToParts(d).map((p) => p.type === 'month' ? {...p, value: greg.format(new Date(2026, 6, 1))} : p.type === 'era' ? {...p, value: 'BC'} : p);
+                return {format: (d: Date) => parts(d).map((p) => p.value).join(''), formatToParts: parts, resolvedOptions: () => real.resolvedOptions()};
+            } as any;
+            fake.prototype = Real.prototype;
+            Object.assign(fake, Real);
+            Intl.DateTimeFormat = fake;
+        });
+        await openSample(page);
+        await tid(page, 'btn-add-date').click();
+        await page.getByTestId('select-date-format').selectOption('hijri');
+        const text = (await dates(page).first().textContent())!;
+        expect(text).toMatch(/ AH$/);
+        expect(text).not.toMatch(/BC|January|February|March|April|May|June|July|August|September|October|November|December/);
+    });
+});
+
+test('22.9 Hijri dates in all five languages (known date: 15 Rajab 1448)', () => {
+    const d = new Date(2026, 11, 24, 12);
+    expect(formatSigningDate(d, 'en', 'hijri')).toBe('15 Rajab 1448 AH');
+    expect(formatSigningDate(d, 'fr', 'hijri')).toBe('15 Rajab 1448 AH');
+    expect(formatSigningDate(d, 'es', 'hijri')).toBe('15 de Rayab de 1448 AH');
+    expect(formatSigningDate(d, 'it', 'hijri')).toBe('15 Rajab 1448 AH');
+    expect(formatSigningDate(d, 'ar', 'hijri')).toBe('15 رجب 1448 هـ');
 });
