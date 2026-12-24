@@ -1,6 +1,7 @@
 import {App} from '@capacitor/app';
 import {Capacitor} from '@capacitor/core';
 import {Filesystem} from '@capacitor/filesystem';
+import {parseIncomingUrl, safePdfName} from '../../domain/file-name';
 
 export type SharedFileHandler = (data: Uint8Array, name: string) => Promise<void>;
 
@@ -76,12 +77,19 @@ export class IncomingFileController {
         return lower.startsWith('content://') || lower.startsWith('file://') || lower.endsWith('.pdf') || lower.includes('.pdf?');
     }
 
-    private async handleIncomingNativePdfUrl(url: string) {
+    private lastNative = {url: '', at: 0};
+
+    private async handleIncomingNativePdfUrl(incoming: string) {
+        const {url, name} = parseIncomingUrl(incoming);
         if (!this.isIncomingPdfUrl(url)) return;
+        // When the app starts because of a file, Android reports it twice (launch address and
+        // open event): load it once.
+        const now = Date.now();
+        if (this.lastNative.url === url && now - this.lastNative.at < 3000) return;
+        this.lastNative = {url, at: now};
 
         try {
             const data = await this.readNativePdfBytes(url);
-            const name = this.extractIncomingFileName(url);
             await this.options.onSharedFile(data, name);
         } catch (error) {
             console.error('Failed to open shared file URL:', error);
@@ -119,18 +127,6 @@ export class IncomingFileController {
         return bytes;
     }
 
-    private extractIncomingFileName(url: string): string {
-        const cleanUrl = url.split('?')[0];
-        const lastSegment = cleanUrl.split('/').pop();
-        if (!lastSegment) return 'Shared_Document.pdf';
-        try {
-            const decoded = decodeURIComponent(lastSegment);
-            return decoded.toLowerCase().endsWith('.pdf') ? decoded : 'Shared_Document.pdf';
-        } catch (_error) {
-            return 'Shared_Document.pdf';
-        }
-    }
-
     private async consumeSharedPdfFromCache() {
         if (!('caches' in window)) return;
 
@@ -143,7 +139,7 @@ export class IncomingFileController {
             const fileNameHeader = response.headers.get('x-owq-file-name');
             const fileName = fileNameHeader ? decodeURIComponent(fileNameHeader) : 'Shared_Document.pdf';
             const data = new Uint8Array(await response.arrayBuffer());
-            await this.options.onSharedFile(data, fileName);
+            await this.options.onSharedFile(data, safePdfName(fileName));
         } catch (error) {
             console.error('Failed to load shared target PDF:', error);
             this.options.onError();
@@ -153,7 +149,7 @@ export class IncomingFileController {
     private async handleSharedBrowserFile(file: File) {
         try {
             const data = new Uint8Array(await file.arrayBuffer());
-            await this.options.onSharedFile(data, file.name || 'Shared_Document.pdf');
+            await this.options.onSharedFile(data, safePdfName(file.name));
         } catch (error) {
             console.error('Failed to load shared browser file:', error);
             this.options.onError();

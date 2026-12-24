@@ -11,7 +11,7 @@ import {
     loadLastUsed,
     loadPresets as loadPresetsFromDb,
     persistLastUsed,
-    persistPresets as persistPresetsToDb
+    updatePresets
 } from '../lib/preset-store';
 import './owq-modal';
 
@@ -417,7 +417,8 @@ export class SignatureModal extends LitElement {
         if (legacy && presets.length === 0) {
             const defaultName = `${this.mode === 'signature' ? i18n.t('presetBaseSignature') : i18n.t('presetBaseInitials')} 1`;
             presets = [{id: Date.now().toString(), name: defaultName, dataURL: legacy}];
-            await persistPresetsToDb(this.mode, presets);
+            const first = presets[0];
+            presets = await updatePresets(this.mode, (stored) => stored.length ? stored : [first]);
         }
         this.presets = presets;
 
@@ -777,10 +778,9 @@ export class SignatureModal extends LitElement {
     private async deletePreset(id: string) {
         HapticService.impact();
         const previous = this.presets;
-        const updated = this.presets.filter(p => p.id !== id);
-        this.presets = updated;
+        this.presets = this.presets.filter(p => p.id !== id);
         try {
-            await persistPresetsToDb(this.mode, updated);
+            this.presets = await updatePresets(this.mode, (stored) => stored.filter((p) => p.id !== id));
         } catch (e) {
             console.error('[OWQ] Failed to persist preset deletion', e);
             this.presets = previous; // keep the UI consistent with what is actually stored
@@ -815,12 +815,12 @@ export class SignatureModal extends LitElement {
         if (!exportPayload) return;
 
         const preset: SignaturePreset = {id: Date.now().toString(), name, dataURL: exportPayload.dataUrl};
-        const updated = [...this.presets, preset];
+        let updated: SignaturePreset[];
         // Persist BEFORE signalling success — a rejected IndexedDB write (quota
         // exceeded, private mode) must surface an error instead of silently
         // dropping the preset after a success haptic.
         try {
-            await persistPresetsToDb(this.mode, updated);
+            updated = await updatePresets(this.mode, (stored) => [...stored, preset]);
         } catch (e) {
             console.error('[OWQ] Failed to persist signature preset', e);
             HapticService.impact();

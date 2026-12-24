@@ -5,10 +5,12 @@
 // The certificate file and its password are never part of a draft.
 import type {Annotation} from '../types';
 
-export type DraftPdf = {name: string; bytes: Uint8Array};
+export type DraftPdf = {name: string; bytes: Uint8Array; id?: string};
 
 export type DraftState = {
     version: 1;
+    /** Same as the stored PDF's id (missing in drafts made before Dec 2026). */
+    id?: string;
     name: string;
     savedAt: string;
     annotations: Annotation[];
@@ -77,6 +79,6 @@ export async function readDraft(): Promise<Draft | null> {
         run<DraftPdf>('readonly', (s) => s.get('pdf')),
         run<DraftState>('readonly', (s) => s.get('state')),
     ]);
-    if (!pdf || !state || state.version !== 1 || pdf.name !== state.name) return null;
+    if (!pdf || !state || state.version !== 1 || pdf.name !== state.name || (pdf.id ?? '') !== (state.id ?? '')) return null;
     return {pdf, state};
 }

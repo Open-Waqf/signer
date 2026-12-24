@@ -383,7 +383,19 @@ export class AppRoot extends LitElement {
         await this.openFile('verify-modal');
     }
 
-    async handleFile(data: Uint8Array, name: string) {
+    private fileQueue: Promise<void> = Promise.resolve();
+
+    /** Files open one after another, and never while a save is still writing the open one. */
+    handleFile(data: Uint8Array, name: string): Promise<void> {
+        const next = this.fileQueue.then(async () => {
+            while (this.workspace?.isSaving) await new Promise((r) => setTimeout(r, 100));
+            await this.openInWorkspace(data, name);
+        });
+        this.fileQueue = next.catch(() => undefined);
+        return next;
+    }
+
+    private async openInWorkspace(data: Uint8Array, name: string) {
         const sizeInMB = data.byteLength / (1024 * 1024);
         if (sizeInMB > (isNativeOrSmallViewport() ? 25 : 50)) {
             if (!confirm(i18n.t('fileTooBigMsg').replace('{size}', sizeInMB.toFixed(1)))) return;

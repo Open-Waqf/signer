@@ -146,4 +146,21 @@ test.describe('19. Unfinished work is kept (draft)', () => {
         expect(text).toContain('Handover check:');
         expect(text).not.toContain('SECURITY ALERT');
     });
+
+    test('19.7 When the PDF could not be stored (storage full), no draft is promised', async ({page}) => {
+        await page.addInitScript(() => {
+            const put = IDBObjectStore.prototype.put;
+            IDBObjectStore.prototype.put = function (value: any, key?: any) {
+                if (key === 'pdf') throw new DOMException('full', 'QuotaExceededError');
+                return put.call(this, value, key);
+            };
+        });
+        await openSampleAndAddDate(page);
+        await page.waitForTimeout(900); // the first autosave fails
+        await tid(page, 'btn-add-date').click();
+        await page.waitForTimeout(900); // the second must not store half a draft
+        await reload(page);
+        await page.waitForTimeout(300);
+        expect(await page.getByTestId('draft-card').count()).toBe(0);
+    });
 });

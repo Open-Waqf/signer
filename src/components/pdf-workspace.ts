@@ -16,6 +16,7 @@ import {preferences} from '../lib/preferences';
 
 /** Thrown by loadPdf for a password-protected PDF. */
 export const ENCRYPTED_PDF = 'OWQ_ENCRYPTED_PDF';
+import {safePdfName} from '../domain/file-name';
 import {DATE_FORMATS, formatSigningDate, isDateFormat, type DateFormat} from '../domain/date-format';
 import {
     applyAnnotationStyle,
@@ -36,7 +37,7 @@ import {
 } from '../lib/pdf/cms-signature-service';
 import {
     loadPresets as loadPresetsFromDb,
-    persistPresets as persistPresetsToDb
+    updatePresets
 } from '../lib/preset-store';
 import type {CertificateSigningConfig} from '../types';
 
@@ -99,8 +100,10 @@ export class PdfWorkspace extends LitElement {
     private draftTimer: number | null = null;
     /** This editor wrote the stored draft (so leaving or finishing may delete it). */
     private draftOwned = false;
-    /** The PDF of the open document is already in the draft store. */
-    private draftPdfStored = false;
+    /** The PDF bytes that are really in the draft store (set only after the write worked). */
+    private draftStoredPdf: Uint8Array | null = null;
+    /** Ties the stored PDF to its edits: two files can have the same name. */
+    private draftId = '';
     private restoringDraft = false;
     /** Draft writes and deletes run one after another, never at the same time. */
     private draftQueue: Promise<unknown> = Promise.resolve();
@@ -1417,8 +1420,7 @@ export class PdfWorkspace extends LitElement {
         } else if (this.draftOwned) {
             // Finished (saved) or every item removed: nothing left to keep.
             this.draftOwned = false;
-            this.draftPdfStored = false;
-            void this.queueDraft(() => clearDraft());
+            void this.queueDraft(() => { this.draftStoredPdf = null; return clearDraft(); });
         }
     }
 
@@ -1438,12 +1440,15 @@ export class PdfWorkspace extends LitElement {
             previousHashManuallyVerified: this.previousHashManuallyVerified,
             handoverOpen: this.showHandoverModal,
         };
-        const needPdf = !this.draftPdfStored;
-        this.draftPdfStored = true;
         this.draftOwned = true;
         return this.queueDraft(async () => {
-            if (needPdf) await writeDraftPdf({name, bytes});
-            await writeDraftState(state);
+            if (this.draftStoredPdf !== bytes) {
+                const id = crypto.randomUUID();
+                await writeDraftPdf({name, bytes, id}); // throws when storage is full: then no draft is offered
+                this.draftStoredPdf = bytes;
+                this.draftId = id;
+            }
+            await writeDraftState({...state, id: this.draftId});
         });
     }
 
@@ -1473,7 +1478,8 @@ export class PdfWorkspace extends LitElement {
             }
             this.isDirty = true;
             this.draftOwned = true;
-            this.draftPdfStored = true;
+            this.draftStoredPdf = draft.pdf.bytes;
+            this.draftId = draft.pdf.id ?? '';
             await this.updateComplete;
         } finally {
             this.restoringDraft = false;
@@ -1595,7 +1601,10 @@ export class PdfWorkspace extends LitElement {
             void this.saveDraftNow();
         }
         this.draftOwned = false; // the stored draft (if any) belongs to the previous document
-        this.draftPdfStored = false;
+        // From here on nothing of the previous document may be saved with the new PDF, while
+        // this one is still loading.
+        this.isDirty = false;
+        this.annotations = [];
         this.closeAllDialogs(); // a new document never inherits the previous one's dialogs
         pdfEngine.destroy();
         this.resetThumbnailState();
@@ -1655,9 +1664,11 @@ export class PdfWorkspace extends LitElement {
         this.lastSavedBytes = null;
         this.historyManager.reset();
 
-        const cleanName = name.replace(/_signed_\d{4}-\d{2}-\d{2}(_\d{4})?.*$/, '').replace(/\.pdf$/i, '');
+        const cleanName = safePdfName(name, 'document.pdf').replace(/_signed_\d{4}-\d{2}-\d{2}(_\d{4})?.*$/, '').replace(/\.pdf$/i, '');
         const now = new Date();
-        const datePart = now.toISOString().slice(0, 10);
+        // The local day, like the time next to it (the UTC day was yesterday's after midnight).
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const datePart = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
         const timePart = now.toTimeString().slice(0, 5).replace(':', '');
         this.outputFilename = `${cleanName}_signed_${datePart}_${timePart}`;
         this.thumbnailURLs = new Array(this.totalPages).fill(null);
@@ -2534,9 +2545,8 @@ export class PdfWorkspace extends LitElement {
         // Leaving the editor (after Finish, or "leave without saving"): the draft goes too.
         if (this.draftTimer) clearTimeout(this.draftTimer);
         this.draftTimer = null;
-        if (this.draftOwned) void this.queueDraft(() => clearDraft());
+        if (this.draftOwned) void this.queueDraft(() => { this.draftStoredPdf = null; return clearDraft(); });
         this.draftOwned = false;
-        this.draftPdfStored = false;
         this.closeAllDialogs();
         pdfEngine.destroy();
         this.resetThumbnailState();
@@ -2688,14 +2698,18 @@ export class PdfWorkspace extends LitElement {
         this.stampPresets = Array.isArray(presets) ? presets : [];
     }
 
-    private async persistStampPresets(next: Array<{ id: string; name: string; dataURL: string }>) {
-        this.stampPresets = next;
-        await persistPresetsToDb('stamp', next);
+    /** Change the saved stamps; the list on screen follows only what was really stored. */
+    private async updateStampPresets(change: (stored: Array<{ id: string; name: string; dataURL: string }>) => Array<{ id: string; name: string; dataURL: string }>) {
+        try {
+            this.stampPresets = await updatePresets('stamp', change);
+        } catch (e) {
+            console.error('[OWQ] Could not save the stamps', e);
+            this.toast(i18n.t('presetSaveFailed'));
+        }
     }
 
     private async deleteStampPreset(id: string) {
-        const next = this.stampPresets.filter((p) => p.id !== id);
-        await this.persistStampPresets(next);
+        await this.updateStampPresets((stored) => stored.filter((p) => p.id !== id));
     }
 
     private addStampFromPreset(preset: { id: string; name: string; dataURL: string }) {
@@ -2734,8 +2748,8 @@ export class PdfWorkspace extends LitElement {
                     this.showStampLibraryModal = false;
                     return;
                 }
-                const next = [...this.stampPresets, {id: this.generateId(), name: cleanName, dataURL}];
-                await this.persistStampPresets(next);
+                const stamp = {id: this.generateId(), name: cleanName, dataURL};
+                await this.updateStampPresets((stored) => [...stored, stamp]);
             }
             this.showStampLibraryModal = false;
         };

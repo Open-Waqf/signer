@@ -43,7 +43,9 @@ async function writeKey<T>(key: string, value: T): Promise<void> {
         tx.objectStore(STORE).put(value, key);
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error ?? new Error('Storage is full'));
     });
+    db.close();
 }
 
 export async function loadPresets(mode: string): Promise<PresetRecord[]> {
@@ -51,8 +53,30 @@ export async function loadPresets(mode: string): Promise<PresetRecord[]> {
     return Array.isArray(data) ? data : [];
 }
 
-export async function persistPresets(mode: string, presets: PresetRecord[]): Promise<void> {
-    await writeKey(`presets:${mode}`, presets);
+/**
+ * Change the stored list in one step: read, change and write inside one transaction. The
+ * list on screen is never written back, so a failed read (which shows an empty list) can not
+ * wipe the saved signatures or stamps at the next save. Rejects when nothing was stored.
+ */
+export async function updatePresets(mode: string, change: (stored: PresetRecord[]) => PresetRecord[]): Promise<PresetRecord[]> {
+    const db = await openDb();
+    try {
+        return await new Promise<PresetRecord[]>((resolve, reject) => {
+            const tx = db.transaction(STORE, 'readwrite');
+            const store = tx.objectStore(STORE);
+            const read = store.get(`presets:${mode}`);
+            let next: PresetRecord[] = [];
+            read.onsuccess = () => {
+                next = change(Array.isArray(read.result) ? read.result : []);
+                store.put(next, `presets:${mode}`);
+            };
+            tx.oncomplete = () => resolve(next);
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error ?? new Error('Storage is full')); // quota
+        });
+    } finally {
+        db.close();
+    }
 }
 
 export async function loadLastUsed(mode: string): Promise<string | null> {

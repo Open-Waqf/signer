@@ -112,4 +112,31 @@ test.describe('21. Typed signature', () => {
         await stroke();
         await expect.poll(async () => (await padInk(page)).count).toBeGreaterThan(20);
     });
+
+    test('21.6 A failed read of the saved signatures never wipes them at the next save', async ({page}) => {
+        const save = async (name: string) => {
+            await page.getByTestId('btn-sig-type').click();
+            await page.getByTestId('input-typed-sig').fill(name);
+            await expect.poll(async () => (await padInk(page)).count).toBeGreaterThan(50);
+            await page.getByTestId('btn-save-preset').click();
+            await page.getByTestId('btn-confirm-preset').click();
+        };
+        await openPad(page);
+        await save('Amina');
+        await expect(page.locator('[data-testid^="preset-"] img')).toHaveCount(1);
+
+        // Next time, reading the list fails once (a busy or slow phone storage).
+        await page.addInitScript(() => {
+            const get = IDBObjectStore.prototype.get;
+            let failed = false;
+            IDBObjectStore.prototype.get = function (key: any) {
+                if (key === 'presets:signature' && !failed) { failed = true; throw new DOMException('busy', 'UnknownError'); }
+                return get.call(this, key);
+            };
+        });
+        await openPad(page);
+        await expect(page.locator('[data-testid^="preset-"] img')).toHaveCount(0); // not readable now
+        await save('Omar');
+        await expect(page.locator('[data-testid^="preset-"] img'), 'both signatures').toHaveCount(2);
+    });
 });

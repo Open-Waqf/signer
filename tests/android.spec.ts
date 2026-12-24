@@ -166,6 +166,59 @@ test.describe('12. Android app (fake Android bridge) @phone', () => {
         await expect(page.getByTestId('saved-where')).toContainText('in Documents');
     });
 
+    test('12.21 A PDF from WhatsApp keeps its own name in the saved file', async ({page}) => {
+        const url = 'content://com.whatsapp.provider.media/item/4f2c';
+        const pdf = Buffer.from(await generateTestPDF()).toString('base64');
+        await fakeAndroid(page, {launchUrl: `${url}#owq-name=Contrat%20de%20bail.pdf`, files: {[url]: pdf}});
+        await page.goto('/');
+        await expect(page.getByTestId('btn-exit')).toBeVisible();
+        await tid(page, 'btn-add-date').click();
+        await finish(page);
+        const write = (await nativeCalls(page, 'Filesystem')).find((c) => c.method === 'writeFile');
+        expect(write?.options.path).toMatch(/^Contrat de bail_signed_.*\.pdf$/);
+    });
+
+    test('12.22 "Open with" from the Files app: no folder signs in the saved name', async ({page}) => {
+        const url = 'content://com.android.externalstorage.documents/document/primary%3ADownload%2Fcontract.pdf';
+        const pdf = Buffer.from(await generateTestPDF()).toString('base64');
+        await fakeAndroid(page, {launchUrl: url, files: {[url]: pdf}});
+        await page.goto('/');
+        await expect(page.getByTestId('btn-exit')).toBeVisible();
+        await tid(page, 'btn-add-date').click();
+        await finish(page);
+        const write = (await nativeCalls(page, 'Filesystem')).find((c) => c.method === 'writeFile');
+        expect(write?.options.path).toMatch(/^contract_signed_/);
+    });
+
+    test('12.23 Android reports a start-up file twice: it is loaded once', async ({page}) => {
+        const url = 'content://media/external/file/42';
+        const pdf = Buffer.from(await generateTestPDF()).toString('base64');
+        let loads = 0;
+        page.on('console', (m) => { if (m.text().includes('[OWQ][WORKSPACE_LOADED]')) loads++; });
+        await fakeAndroid(page, {launchUrl: url, files: {[url]: pdf}});
+        await page.goto('/');
+        await expect.poll(() => page.evaluate(() => (window as any).__fakeAndroid.calls.some((c: any) => c.method === 'getLaunchUrl'))).toBe(true);
+        await fireNative(page, 'App', 'appUrlOpen', {url});
+        await expect(page.getByTestId('btn-exit')).toBeVisible();
+        await page.waitForTimeout(800);
+        expect(loads).toBe(1);
+    });
+
+    test('12.24 A file that arrives during a save waits: the save keeps its own name and signer', async ({page}) => {
+        const url = 'content://media/external/file/77#owq-name=second.pdf';
+        const pdf = Buffer.from(await generateTestPDF()).toString('base64');
+        await fakeAndroid(page, {files: {'content://media/external/file/77': pdf}});
+        await openSample(page);
+        await tid(page, 'btn-add-date').click();
+        await page.evaluate(() => { void (document.querySelector('pdf-workspace') as any).saveDocument(); });
+        await fireNative(page, 'App', 'appUrlOpen', {url});
+        await expect.poll(() => page.evaluate(() => (document.querySelector('pdf-workspace') as any).pdfName)).toBe('second.pdf');
+        const write = (await nativeCalls(page, 'Filesystem')).filter((c) => c.method === 'writeFile');
+        expect(write).toHaveLength(1);
+        expect(write[0].options.path).toMatch(/^sample_document_signed_/);
+        expect(await page.evaluate(() => (document.querySelector('pdf-workspace') as any).signaturesChain.length), 'no signer carried over').toBe(0);
+    });
+
     test('12.14 Share App opens the Android share sheet with the website link, no toast', async ({page}) => {
         await fakeAndroid(page);
         await page.goto('/');
