@@ -3,6 +3,7 @@
           xmlns:tools="http://schemas.android.com/tools">
     <application
             android:allowBackup="false"
+            android:requestLegacyExternalStorage="true"
             android:dataExtractionRules="@xml/data_extraction_rules"
             tools:targetApi="31"
             android:icon="@mipmap/ic_launcher"
@@ -48,4 +49,10 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Android 10 and older only: saving the signed PDF into Documents needs the storage
+         permission there (Android asks the user at the first save). Without these two lines
+         Finish could never save on Android 7 to 10. Android 11+ needs no permission.
+         requestLegacyExternalStorage (above) is what lets Android 10 write to Documents. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
 </manifest>

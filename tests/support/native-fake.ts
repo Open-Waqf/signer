@@ -24,13 +24,21 @@ export type FakeAndroidOptions = {
      * (stat fails) and cannot delete or replace them (delete/write fail).
      */
     foreignFiles?: string[];
+    /**
+     * Android 10 and older need the storage permission to write into Documents.
+     * 'ask': not granted yet, the user allows it when asked. 'refuse': the user refuses.
+     * Default: granted (Android 11+ needs no permission).
+     */
+    storagePermission?: 'ask' | 'refuse';
+    /** The phone has no Documents folder yet (a new or reset phone). */
+    noDocumentsFolder?: boolean;
 };
 
 // Every native method the app calls (src/), per plugin. A method missing here would make
 // Capacitor throw "not implemented", which a test would show at once.
 const METHODS: Record<string, string[]> = {
     App: ['addListener', 'removeListener', 'removeAllListeners', 'exitApp', 'getLaunchUrl'],
-    Filesystem: ['writeFile', 'appendFile', 'deleteFile', 'getUri', 'readFile', 'stat', 'addListener', 'removeListener'],
+    Filesystem: ['writeFile', 'appendFile', 'deleteFile', 'getUri', 'readFile', 'stat', 'checkPermissions', 'requestPermissions', 'addListener', 'removeListener'],
     Share: ['share'],
     Haptics: ['impact', 'notification', 'vibrate', 'selectionStart', 'selectionChanged', 'selectionEnd'],
     StatusBar: ['setStyle', 'setBackgroundColor', 'setOverlaysWebView', 'show', 'hide'],
@@ -45,11 +53,27 @@ export async function fakeAndroid(page: Page, options: FakeAndroidOptions = {}) 
         const files: Record<string, string[]> = {};
         for (const [path, data] of Object.entries(options.files || {})) files[path] = [data as string];
         let nextId = 1;
+        let storage = options.storagePermission ? 'prompt' : 'granted';
+        const needStorage = (o: any) => {
+            // Like the real plugin on Android 10 and older.
+            if (o.directory === 'DOCUMENTS' && storage !== 'granted') {
+                throw new Error('Missing the following permissions in AndroidManifest.xml: android.permission.WRITE_EXTERNAL_STORAGE');
+            }
+        };
 
         const handle = async (plugin: string, method: string, o: any) => {
             const key = `${plugin}.${method}`;
+            if (['Filesystem.writeFile', 'Filesystem.appendFile', 'Filesystem.stat', 'Filesystem.deleteFile'].includes(key)) needStorage(o);
             switch (key) {
+                case 'Filesystem.checkPermissions':
+                    return {publicStorage: storage};
+                case 'Filesystem.requestPermissions':
+                    storage = options.storagePermission === 'refuse' ? 'denied' : 'granted';
+                    return {publicStorage: storage};
                 case 'Filesystem.writeFile':
+                    if (options.noDocumentsFolder && !o.recursive && Object.keys(files).length === 0) {
+                        throw new Error('Missing parent directory – possibly recursive=false was passed or parent directory creation failed.');
+                    }
                     if (options.failWrite) throw new Error('No space left on device');
                     if ((options.foreignFiles || []).includes(o.path)) throw new Error(`${o.path}: open failed: EACCES`);
                     files[o.path] = [o.data];

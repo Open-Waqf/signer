@@ -131,6 +131,41 @@ test.describe('12. Android app (fake Android bridge) @phone', () => {
             .some((c) => c.method === 'setStyle' && c.options.style === 'LIGHT' && !c.options.bar)).toBe(true);
     });
 
+    test('12.18 Android 10 and older: Finish asks for file access once, then saves', async ({page}) => {
+        await fakeAndroid(page, {storagePermission: 'ask'});
+        await openSample(page);
+        await tid(page, 'btn-add-date').click();
+        await finish(page);
+        const fs = await nativeCalls(page, 'Filesystem');
+        expect(fs.filter((c) => c.method === 'requestPermissions')).toHaveLength(1);
+        // The permission is asked before anything touches Documents.
+        const firstTouch = fs.findIndex((c) => ['stat', 'writeFile'].includes(c.method));
+        expect(fs.findIndex((c) => c.method === 'requestPermissions')).toBeLessThan(firstTouch);
+        expect(fs.filter((c) => c.method === 'writeFile')).toHaveLength(1);
+        await expect(page.getByTestId('saved-where')).toContainText('in Documents');
+    });
+
+    test('12.19 Android 10 and older: refusing file access gives a clear message, asked once only', async ({page}) => {
+        await fakeAndroid(page, {storagePermission: 'refuse'});
+        await openSample(page);
+        await tid(page, 'btn-add-date').click();
+        await tid(page, 'btn-save').click();
+        await expect(page.locator('.toast.show')).toContainText('Allow file access');
+        await expect(page.getByTestId('proof-modal')).toBeHidden();
+        await expect(tid(page, 'btn-save')).toBeEnabled(); // the work is kept, Finish can be tried again
+        const fs = await nativeCalls(page, 'Filesystem');
+        expect(fs.filter((c) => c.method === 'requestPermissions')).toHaveLength(1);
+        expect(fs.filter((c) => c.method === 'writeFile')).toHaveLength(0);
+    });
+
+    test('12.20 A phone with no Documents folder yet: Finish creates it and saves', async ({page}) => {
+        await fakeAndroid(page, {noDocumentsFolder: true});
+        await openSample(page);
+        await tid(page, 'btn-add-date').click();
+        await finish(page);
+        await expect(page.getByTestId('saved-where')).toContainText('in Documents');
+    });
+
     test('12.14 Share App opens the Android share sheet with the website link, no toast', async ({page}) => {
         await fakeAndroid(page);
         await page.goto('/');

@@ -2602,7 +2602,8 @@ export class PdfWorkspace extends LitElement {
             console.error('[OWQ][SAVE_FAILED]');
             console.error('Save Error', e);
             const msg = String(e?.message ?? e);
-            this.toast(msg.includes('OOM') ? i18n.t('outOfMemory') : `${i18n.t('errorSaving')}: ${msg}`);
+            if (e?.code === 'STORAGE_PERMISSION') this.toast(i18n.t('storagePermissionNeeded'));
+            else this.toast(msg.includes('OOM') ? i18n.t('outOfMemory') : `${i18n.t('errorSaving')}: ${msg}`);
             this.dispatchEvent(new CustomEvent('set-loading', {detail: false, bubbles: true, composed: true}));
         } finally {
             if (certificateConfig) {

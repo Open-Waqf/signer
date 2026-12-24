@@ -54,6 +54,7 @@ export class FileService {
         // refuses it (on Android 11+ a file left by an earlier install is invisible but cannot
         // be replaced), save as "name (2).pdf", "name (3).pdf", ... (bug S1). The old code
         // deleted first, which failed in that case and could lose the old file on a bad write.
+        await this.ensureStoragePermission();
         const base = filename.replace(/\.pdf$/i, '');
         let lastError: unknown = null;
         for (let n = 1; n <= 20; n++) {
@@ -71,6 +72,24 @@ export class FileService {
         }
         console.error('Native Save Error', lastError);
         throw new Error('Could not save file to device.');
+    }
+
+    /**
+     * Android 10 and older need the storage permission to write into Documents: ask once,
+     * before trying any name. Android 11+ reports "granted" without asking. A refusal is
+     * marked STORAGE_PERMISSION so the user gets a clear message (not 20 silent retries).
+     */
+    private async ensureStoragePermission() {
+        let state: string;
+        try {
+            state = (await Filesystem.checkPermissions()).publicStorage;
+            if (state !== 'granted') state = (await Filesystem.requestPermissions()).publicStorage;
+        } catch {
+            return; // the check itself is not available: go on and let the write decide
+        }
+        if (state !== 'granted') {
+            throw Object.assign(new Error('Storage permission refused'), {code: 'STORAGE_PERMISSION'});
+        }
     }
 
     private async nativeFileExists(path: string): Promise<boolean> {
@@ -93,8 +112,9 @@ export class FileService {
             const chunk = data.slice(i * CHUNK_SIZE, Math.min((i + 1) * CHUNK_SIZE, data.length));
             const base64Chunk = await this.blobToBase64(new Blob([chunk]));
             if (i === 0) {
-                // No encoding = binary write.
-                await Filesystem.writeFile({path, data: base64Chunk, directory: Directory.Documents});
+                // No encoding = binary write. recursive: create the Documents folder when the
+                // phone has none yet (a new or reset phone): without it the save failed.
+                await Filesystem.writeFile({path, data: base64Chunk, directory: Directory.Documents, recursive: true});
                 continue;
             }
             try {

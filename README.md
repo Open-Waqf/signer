@@ -75,6 +75,9 @@ device.
 * **Android app:** On [Google Play](https://play.google.com/store/apps/details?id=org.openwaqf.signer). The
   website links to it at the bottom of the home screen, except on an iPhone or iPad. PDFs open in Signer from file managers and other apps with **Open with** or
   **Share**.
+* **Older phones:** Android 10 and older need the storage permission to save into Documents, so Android asks for
+  file access at the first save (Android 11 and newer ask nothing). The app also creates the Documents folder when
+  a phone has none yet.
 * **Web share target:** The installed web app accepts PDFs shared from other apps (Android and Windows).
 * **Search engines:** The website and Google Play name the app "Open Signer". `public/sitemap.xml` lists one page
   per language (`/`, `/?lang=ar`, `/?lang=fr`, `/?lang=es`, `/?lang=it`), and the app gives each one its own
