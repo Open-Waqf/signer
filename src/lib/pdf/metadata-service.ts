@@ -1,4 +1,4 @@
-import {PDFArray, PDFDict, PDFDocument, PDFName, PDFHexString, PDFString} from 'pdf-lib';
+import {PDFDict, PDFDocument, PDFName, PDFHexString, PDFString} from 'pdf-lib';
 import {SignaturePayload} from '../../types';
 import {CHAIN_META_PREFIX} from './constants';
 
@@ -60,37 +60,21 @@ export function setSignaturesSubject(pdfDoc: PDFDocument, signatures: SignatureP
     }
 }
 
+/**
+ * Does the file hold a real certificate signature (Adobe, DocuSign, a .p12)? A signature is an
+ * object with a /ByteRange (which bytes it covers) and /Contents. Looking for that object is
+ * exact: walking the form fields took any filled field for a signature, and stopped early.
+ */
 function hasStandardCmsSignature(pdfDoc: PDFDocument): boolean {
     try {
-        const context: any = (pdfDoc as any).context;
-        const acroFormRef = pdfDoc.catalog.get(PDFName.of('AcroForm'));
-        if (!acroFormRef) return false;
-        const acroForm = context.lookup(acroFormRef, PDFDict);
-        if (!acroForm) return false;
-
-        const fields = acroForm.lookup(PDFName.of('Fields'), PDFArray);
-        if (!fields) return false;
-
-        const stack = [...fields.asArray()];
-        while (stack.length > 0) {
-            const node = stack.pop();
-            if (!node) continue;
-            const field = context.lookup(node, PDFDict);
-            if (!field) continue;
-
-            const ft = field.get(PDFName.of('FT'));
-            if (ft instanceof PDFName && ft.asString() === '/Sig') return true;
-
-            const value = field.get(PDFName.of('V'));
-            if (value) return true;
-
-            const kids = field.lookup(PDFName.of('Kids'), PDFArray);
-            if (kids) stack.push(...kids.asArray());
-        }
+        return pdfDoc.context.enumerateIndirectObjects().some(([, object]) => {
+            const isSignature = (d: unknown) => d instanceof PDFDict && d.has(PDFName.of('ByteRange')) && d.has(PDFName.of('Contents'));
+            // Usually an object of its own; some writers put it inside its field (/V).
+            return isSignature(object) || (object instanceof PDFDict && isSignature(object.get(PDFName.of('V'))));
+        });
     } catch {
         return false;
     }
-    return false;
 }
 
 export async function readMetadataID(fileData: Uint8Array): Promise<{ id: string | null, assertions: any[], signatures: SignaturePayload[], hasStandardSignature: boolean }> {

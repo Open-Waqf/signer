@@ -29,11 +29,12 @@ device.
 * **Signer record in the file:** The app writes a document ID and the signer history into the PDF metadata, so it
   recognises files it processed. This shows where a file came from; on its own it does not prove the file is unchanged
   (anyone can edit metadata).
-* **Audit page:** Optionally appends a page with a **QR code**, the signer history and the fingerprint.
+* **Audit page:** Optionally appends a page with a **QR code** and the signer history. It is
+  information, not proof: the fingerprint is made after this page, so it is shown when you finish, not on the page.
 * **Timestamp (best effort):** When online, the app (web and Android) asks a public Time Stamping Authority
-  (FreeTSA, through our relay) to timestamp the fingerprint and stores the reply in the file. The app does not check
-  the reply itself (standard tools such as `openssl ts -verify` can). Offline, it uses the device clock, labelled as
-  such.
+  (FreeTSA, through our relay) to timestamp a hash of the signed document and stores the reply in the file. The app
+  does not check the reply. The hash is the one of the signer history, not the file fingerprint, so standard tools
+  can read the reply but not match it to the file. Offline, the device clock is used, labelled as such.
 * **Certificate signatures (.p12/.pfx):** Optionally sign with your own certificate. The file and password are used in
   memory for one save and never stored. Adobe Acrobat and other PDF readers can check this kind of signature.
 
@@ -334,12 +335,12 @@ Runtime behavior:
 * Relay forwards only timestamp-query bytes to FreeTSA (`https://freetsa.org/tsr`).
 * PDF bytes are never uploaded.
 
-Required app env var (set only in the GitHub build, `.github/workflows/deploy.yml`):
+App setting (in `.env.production`, so every production build has it: website and Android app):
 
 * `VITE_TSA_RELAY_URL=https://tsa.open-waqf.org/api/tsa`
 
-Local builds, `npm run android:release` and the Android app do not set it yet, so their timestamps fall back to the
-device clock. The relay also only accepts requests from `https://sign.open-waqf.org`.
+The dev server does not set it, so timestamps there use the device clock. The relay answers browsers only from the
+addresses in `ALLOWED_ORIGIN` (`workers/tsa-relay/wrangler.toml`), and accepts only small RFC 3161 requests.
 
 Required CSP update (already included in `index.html`):
 

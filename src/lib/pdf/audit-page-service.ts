@@ -9,20 +9,28 @@ function pageContainsAuditMarker(pageText: string): boolean {
     return pageText.includes(AUDIT_MARKER_PREFIX);
 }
 
+/** How many pages at the end of this file are audit pages made by this app. */
+export async function countTrailingAuditPages(sourceBytes: Uint8Array): Promise<number> {
+    const srcDoc = await pdfjsLib.getDocument({data: new Uint8Array(sourceBytes)}).promise;
+    try {
+        let count = 0;
+        for (let n = srcDoc.numPages; n > 1; n--) { // the first page is never one
+            const textContent = await (await srcDoc.getPage(n)).getTextContent();
+            const text = (textContent.items || []).map((i: any) => i.str || '').join(' ');
+            if (!pageContainsAuditMarker(text)) break;
+            count++;
+        }
+        return count;
+    } finally {
+        void srcDoc.loadingTask.destroy();
+    }
+}
+
 export async function removeTrailingAuditPages(pdfDoc: PDFDocument, sourceBytes: Uint8Array): Promise<boolean> {
     if (pdfDoc.getPageCount() <= 1) return false;
-    const loadingTask = pdfjsLib.getDocument({data: new Uint8Array(sourceBytes)});
-    const srcDoc = await loadingTask.promise;
-    const lastPage = await srcDoc.getPage(srcDoc.numPages);
-    const textContent = await lastPage.getTextContent();
-    const text = (textContent.items || []).map((i: any) => i.str || '').join(' ');
-    const hasMarker = pageContainsAuditMarker(text);
-    void srcDoc.loadingTask.destroy();
-    if (hasMarker && pdfDoc.getPageCount() > 1) {
-        pdfDoc.removePage(pdfDoc.getPageCount() - 1);
-        return true;
-    }
-    return false;
+    const count = await countTrailingAuditPages(sourceBytes);
+    for (let i = 0; i < count && pdfDoc.getPageCount() > 1; i++) pdfDoc.removePage(pdfDoc.getPageCount() - 1);
+    return count > 0;
 }
 
 function hexToRgb(hex: string) {
@@ -108,7 +116,7 @@ export async function appendAuditPage(
     docId: string,
     validationLog: string | null
 ) {
-    const page = pdfDoc.addPage(PageSizes.A4);
+    let page = pdfDoc.addPage(PageSizes.A4);
     const {width, height} = page.getSize();
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -137,24 +145,28 @@ export async function appendAuditPage(
         });
     };
 
-    // Draw borders
+    // Every audit page: borders, the marker that lets a later signer replace it, and the note
+    // that says what this page is worth.
     const m = 24;
-    page.drawRectangle({
-        x: m, y: m, width: width - m * 2, height: height - m * 2,
-        borderWidth: 2, borderColor: primaryColor
-    });
-    page.drawRectangle({
-        x: m + 3, y: m + 3, width: width - (m + 3) * 2, height: height - (m + 3) * 2,
-        borderWidth: 0.5, borderColor: primaryColor
-    });
+    const drawPageFrame = async () => {
+        page.drawRectangle({
+            x: m, y: m, width: width - m * 2, height: height - m * 2,
+            borderWidth: 2, borderColor: primaryColor
+        });
+        page.drawRectangle({
+            x: m + 3, y: m + 3, width: width - (m + 3) * 2, height: height - (m + 3) * 2,
+            borderWidth: 0.5, borderColor: primaryColor
+        });
+        await drawLabel(`${AUDIT_MARKER_PREFIX}${docId}`, 4, 4, 1, false);
+        await drawLabel('This page is information, not proof. To check the file, compare its fingerprint in Open Signer, Verify.', 50, 35, 8, false, secondaryColor);
+    };
+    await drawPageFrame();
 
     // Header Background
     page.drawRectangle({
         x: m + 3, y: height - 110, width: width - (m + 3) * 2, height: 110 - (m + 3),
         color: rgb(0.96, 0.98, 1.0)
     });
-
-    await drawLabel(`${AUDIT_MARKER_PREFIX}${docId}`, 4, 4, 1, false);
 
     let y = height - 60;
     const dateStr = new Date().toLocaleString();
@@ -181,16 +193,17 @@ export async function appendAuditPage(
     
     y -= 15;
     await drawLabel('Document:', 60, y, 10, true, primaryColor);
-    await drawLabel(filename, 150, y, 10, false, secondaryColor);
+    // One line inside the box, whatever the length of the name.
+    await drawLabel(filename.length > 70 ? `${filename.slice(0, 67)}...` : filename, 150, y, 10, false, secondaryColor);
     y -= 16;
     await drawLabel('Date Generated:', 60, y, 10, true, primaryColor);
     await drawLabel(dateStr, 150, y, 10, false, secondaryColor);
     y -= 16;
-    await drawLabel('Validator Engine:', 60, y, 10, true, primaryColor);
-    await drawLabel('Open Waqf Signer (Local/Offline Verifier)', 150, y, 10, false, secondaryColor);
+    await drawLabel('Made with:', 60, y, 10, true, primaryColor);
+    await drawLabel('Open Waqf Signer', 150, y, 10, false, secondaryColor);
 
     y -= 40;
-    await drawLabel('CRYPTOGRAPHIC SIGNATURE LOG', 50, y, 14, true, primaryColor);
+    await drawLabel('SIGNER HISTORY', 50, y, 14, true, primaryColor);
     page.drawLine({start: {x: 50, y: y - 6}, end: {x: width - 50, y: y - 6}, thickness: 1, color: primaryColor});
     y -= 30;
 
@@ -206,8 +219,15 @@ export async function appendAuditPage(
 
     for (const sig of signatures) {
         const boxHeight = 63 + (sig.signerIndex > 1 ? 25 : 0);
-        if (y - boxHeight < 50) break; // Need enough space for the box
-        
+        if (y - boxHeight < 50) {
+            // No room left: go on, on a new page (signers used to be dropped silently here).
+            page = pdfDoc.addPage(PageSizes.A4);
+            await drawPageFrame();
+            y = height - 60;
+            await drawLabel('SIGNER HISTORY (continued)', 50, y, 14, true, primaryColor);
+            y -= 24;
+        }
+
         y -= boxHeight;
         
         page.drawRectangle({
@@ -229,8 +249,8 @@ export async function appendAuditPage(
         if (sig.signerIndex > 1) {
             await drawLabel(`State Hash (Prior to Sign): ${sig.openedDocumentHash.slice(0, 32)}...`, 60, textY, 8, false, secondaryColor);
             textY -= 12;
-            await drawLabel(`Prior Chain Verified: `, 60, textY, 8, true, secondaryColor);
-            await drawLabel(sig.previousHashManuallyVerified ? 'YES' : 'NO (WARNING)', 160, textY, 8, true, sig.previousHashManuallyVerified ? rgb(0.1, 0.6, 0.2) : rgb(0.8, 0.1, 0.1));
+            await drawLabel(`Previous signer's code checked:`, 60, textY, 8, true, secondaryColor);
+            await drawLabel(sig.previousHashManuallyVerified ? 'YES' : 'NO', 200, textY, 8, true, sig.previousHashManuallyVerified ? rgb(0.1, 0.6, 0.2) : rgb(0.8, 0.1, 0.1));
             textY -= 14;
         }
 
@@ -253,6 +273,4 @@ export async function appendAuditPage(
 
         y -= 10; // Margin between boxes
     }
-
-    await drawLabel('Valid only if the cryptographic chain and document hash remain intact.', 50, 35, 8, false, secondaryColor);
 }

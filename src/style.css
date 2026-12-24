@@ -1012,3 +1012,8 @@ app-root {
 .lang-select:hover {
     border-color: var(--border-strong);
 }
+
+/* A long file name in "Open the new file?" wraps instead of widening the dialog. */
+.replace-copy {
+    overflow-wrap: anywhere;
+}

@@ -1,7 +1,7 @@
 import {expect, test} from '@playwright/test';
 import {PDFDocument} from 'pdf-lib';
 import {AUDIT_MARKER_PREFIX} from '../src/lib/pdf/constants';
-import {getHexToRgb, removeTrailingAuditPages} from '../src/lib/pdf/audit-page-service';
+import {countTrailingAuditPages, getHexToRgb, removeTrailingAuditPages} from '../src/lib/pdf/audit-page-service';
 
 test('audit-page-service hex color conversion', async () => {
     const rgb = getHexToRgb()('#336699');
@@ -34,4 +34,15 @@ test('audit-page-service keeps trailing page when audit marker is missing', asyn
 
     expect(removed).toBeFalsy();
     expect(editableDoc.getPageCount()).toBe(2);
+});
+
+test('audit-page-service removes every audit page at the end, never the document', async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([300, 300]).drawText('Main content', {x: 20, y: 250});
+    for (let i = 0; i < 2; i++) doc.addPage([300, 300]).drawText(`${AUDIT_MARKER_PREFIX}ABC123`, {x: 4, y: 4, size: 1});
+    const bytes = await doc.save();
+    const editable = await PDFDocument.load(bytes);
+    expect(await countTrailingAuditPages(bytes)).toBe(2);
+    await removeTrailingAuditPages(editable, bytes);
+    expect(editable.getPageCount()).toBe(1);
 });

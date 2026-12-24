@@ -2,7 +2,8 @@ import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {BlendMode, PDFDocument, type PDFImage, rgb, StandardFonts} from 'pdf-lib';
 import pdfWorker from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import {Annotation, CertificateSigningConfig, SignaturePayload} from '../types';
-import {appendAuditPage, removeTrailingAuditPages, textToImage} from './pdf/audit-page-service';
+import {isLightColor, TEXT_PT} from '../domain/text-item';
+import {appendAuditPage, countTrailingAuditPages, removeTrailingAuditPages, textToImage} from './pdf/audit-page-service';
 import {
     calculateDeterministicHashIgnoringSubject,
     calculateSHA256,
@@ -191,7 +192,7 @@ export class PdfEngine {
         const openedDocumentHash = opts?.openedDocumentHash ?? contentHash;
         const previousHashManuallyVerified = baseSignatures.length === 0 ? true : !!opts?.previousHashManuallyVerified;
 
-        pdfDoc.setTitle('Signed Document');
+        if (!pdfDoc.getTitle()?.trim()) pdfDoc.setTitle('Signed Document'); // keep the document's own title
         pdfDoc.setProducer('Open Waqf Signer');
         pdfDoc.setModificationDate(signingDate);
         pdfDoc.setKeywords([`ref:${docId}`]);
@@ -243,10 +244,11 @@ export class PdfEngine {
             // Draw a w x h image whose top-left corner is at (left, top) of the shown page.
             // Multiply: where ink crosses printed text or lines both stay visible, like real
             // ink on paper, instead of a picture pasted on top.
-            const drawShown = (image: PDFImage, left: number, top: number, w: number, h: number) =>
+            // Except light text: blended into white paper it would disappear.
+            const drawShown = (image: PDFImage, left: number, top: number, w: number, h: number, light = false) =>
                 page.drawImage(image, {
                     ...frame.toPage(left, height - top - h), width: w, height: h, rotate: frame.rotate,
-                    blendMode: BlendMode.Multiply,
+                    blendMode: light ? BlendMode.Normal : BlendMode.Multiply,
                 });
 
             if ((ann.type === 'date' || ann.type === 'identity') && ann.data) {
@@ -258,10 +260,9 @@ export class PdfEngine {
                 const textDirection: CanvasDirection = !isDateLike && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(firstStrong) ? 'rtl' : 'ltr';
                 const style = [ann.data, ann.fontSize || 12, ann.fontWeight === 'bold', ann.fontFamily || 'Amiri', ann.color || '#000000', textDirection] as const;
                 const pngImage = await embedOnce(`text:${JSON.stringify(style)}`, () => textToImage(...style));
-                const scaleFactor = 0.75;
-                const w = (pngImage.width / 3) * scaleFactor;
-                const h = (pngImage.height / 3) * scaleFactor;
-                drawShown(pngImage, width * ann.xPct, height * ann.yPct, w, h);
+                const w = (pngImage.width / 3) * TEXT_PT;
+                const h = (pngImage.height / 3) * TEXT_PT;
+                drawShown(pngImage, width * ann.xPct, height * ann.yPct, w, h, isLightColor(ann.color));
             } else if (ann.data) {
                 const data = ann.data;
                 const pngImage = await embedOnce(`image:${data}`, async () => data);
@@ -323,6 +324,11 @@ export class PdfEngine {
         const finalCode = this.getSixDigitCode(finalHash);
 
         return {pdfBytes: savedBytes, docId, finalHash, finalCode, signatures: finalizedSignatures};
+    }
+
+    /** Audit pages at the end of the file: replaced at the next save with the audit page on. */
+    async countAuditPages(fileData: Uint8Array): Promise<number> {
+        return countTrailingAuditPages(fileData);
     }
 
     async getFileHash(fileData: Uint8Array): Promise<string> {

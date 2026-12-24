@@ -1,4 +1,4 @@
-import {css, html, LitElement} from 'lit';
+import {css, html, LitElement, unsafeCSS} from 'lit';
 import {customElement, property, query, state} from 'lit/decorators.js';
 import {styleMap} from 'lit/directives/style-map.js';
 import {pdfEngine} from '../lib/pdf-engine';
@@ -17,6 +17,7 @@ import {preferences} from '../lib/preferences';
 /** Thrown by loadPdf for a password-protected PDF. */
 export const ENCRYPTED_PDF = 'OWQ_ENCRYPTED_PDF';
 import {safePdfName} from '../domain/file-name';
+import {NEW_TEXT_SIZE, TEXT_LINE, TEXT_PT} from '../domain/text-item';
 import {DATE_FORMATS, formatSigningDate, isDateFormat, type DateFormat} from '../domain/date-format';
 import {
     applyAnnotationStyle,
@@ -69,6 +70,10 @@ export class PdfWorkspace extends LitElement {
     @state() showHandoverModal = false;
     /** The "signed before by someone else" banner was closed for this file (step 6). */
     @state() handoverBannerClosed = false;
+    /** The file already holds a certificate signature, which saving here breaks. */
+    @state() certificateWarning = false;
+    /** Audit pages at the end of the opened file. */
+    private oldAuditPages = 0;
     /** The style bar shows its rarer controls (font, colour, bold, apply to all). */
     @state() styleBarExpanded = false;
     @state() handoverHashInput = '';
@@ -206,6 +211,23 @@ export class PdfWorkspace extends LitElement {
         this.showProofModal = false;
         this.showHandoverModal = false;
         this.handoverResult = 'idle';
+    }
+
+    private renderCertificateWarning() {
+        if (!this.certificateWarning) return '';
+        return html`
+            <div class="handover-banner" data-testid="certificate-warning" role="status">
+                <div class="handover-banner-text">
+                    ${ICONS.alert}
+                    <span><strong>${i18n.t('certWarningTitle')}</strong> ${i18n.t('certWarningText')}</span>
+                </div>
+                <div class="handover-banner-actions">
+                    <button class="btn btn-sm" data-testid="btn-certificate-warning-close"
+                            aria-label="${i18n.t('close')}"
+                            @click=${() => { this.certificateWarning = false; }}>×</button>
+                </div>
+            </div>
+        `;
     }
 
     private openHandoverCheck() {
@@ -1307,9 +1329,17 @@ export class PdfWorkspace extends LitElement {
             white-space: nowrap;
             font-family: 'Amiri', sans-serif;
             color: black;
-            line-height: 1.2;
+            /* Exactly the box of the saved PDF: no padding, and the item's own border undone. */
+            line-height: ${unsafeCSS(TEXT_LINE)};
             pointer-events: none;
-            padding: 2px 4px;
+            margin: -2px;
+        }
+
+        /* Text is shown at its true, often small, size: a larger area to tap and drag. */
+        .draggable.text-item::before {
+            content: '';
+            position: absolute;
+            inset: -12px -8px;
         }
 
         /* Room for the delete button, so it never covers text (in Arabic it hid the day).
@@ -1401,6 +1431,11 @@ export class PdfWorkspace extends LitElement {
     private queueDraft(work: () => Promise<unknown>) {
         this.draftQueue = this.draftQueue.then(work).catch((e) => console.warn('[OWQ][DRAFT]', e));
         return this.draftQueue;
+    }
+
+    /** Delete the stored draft of the document that was open before (the user agreed). */
+    public dropStoredDraft(): Promise<unknown> {
+        return this.queueDraft(() => { this.draftStoredPdf = null; return clearDraft(); });
     }
 
     /** Resolves when every pending draft write or delete is done. */
@@ -1635,6 +1670,9 @@ export class PdfWorkspace extends LitElement {
         const meta = await pdfEngine.readMetadataID(file);
         const existingID = meta.id;
         this.signaturesChain = meta.signatures || [];
+        this.certificateWarning = meta.hasStandardSignature;
+        this.oldAuditPages = this.signaturesChain.length > 0 ? await pdfEngine.countAuditPages(file).catch(() => 0) : 0;
+        this.measureTextZoom();
         if (existingID || this.signaturesChain.length > 0) {
             this.includeAudit = true;
             this.detectedRefId = existingID || this.signaturesChain[this.signaturesChain.length - 1]?.refId || '';
@@ -1773,7 +1811,7 @@ export class PdfWorkspace extends LitElement {
         this._renderController = controller;
         this.isRendering = true;
         try {
-            const renderScale = Math.min(3.0, 1.5 * this.scale);
+            const renderScale = this.pixelsPerPoint;
             // Sharp on phones: up to 2 device pixels per screen pixel, at most 8 megapixels.
             await pdfEngine.renderPage(this.currentPage, this.canvas, renderScale, {
                 signal: controller.signal,
@@ -2182,7 +2220,13 @@ export class PdfWorkspace extends LitElement {
         }
     }
 
-    addAnnotation(type: AnnotationType, data: string, aspectRatio = 1, widthPct?: number) {
+    /** False when nothing was added (the page shown is an old audit page). */
+    addAnnotation(type: AnnotationType, data: string, aspectRatio = 1, widthPct?: number): boolean {
+        if (this.oldAuditPages > 0 && this.currentPage > this.totalPages - this.oldAuditPages) {
+            // Finish replaces this page with a fresh one: anything placed here would be lost.
+            this.toast(i18n.t('auditPageReplaced'));
+            return false;
+        }
         this.snapshot();
         HapticService.impact();
         const newAnn = createCenteredAnnotation({
@@ -2196,10 +2240,12 @@ export class PdfWorkspace extends LitElement {
             generateId: () => this.generateId(),
             existing: this.annotations,
         });
+        if (type === 'date' || type === 'identity') newAnn.fontSize = NEW_TEXT_SIZE;
 
         this.annotations = [...this.annotations, newAnn];
         this.selectedIds = [newAnn.id];
         this.isDirty = true;
+        return true;
     }
 
     addTextAnnotation() {
@@ -2420,7 +2466,7 @@ export class PdfWorkspace extends LitElement {
     addDateStamp() {
         const now = new Date();
         const format = preferences.getDateFormat();
-        this.addAnnotation('date', formatSigningDate(now, i18n.lang, format), 0.3);
+        if (!this.addAnnotation('date', formatSigningDate(now, i18n.lang, format), 0.3)) return;
         const placed = this.annotations[this.annotations.length - 1];
         this.annotations = [...this.annotations.slice(0, -1), {...placed, dateFormat: format, dateIso: now.toISOString()}];
     }
@@ -2837,9 +2883,27 @@ export class PdfWorkspace extends LitElement {
         };
     }
 
+    /** Screen pixels for one PDF point at this zoom (see renderPage). */
+    private get pixelsPerPoint(): number {
+        return Math.min(3.0, 1.5 * this.scale);
+    }
+
+    /** Android's "font size" setting enlarges all web text; items on the page must not follow. */
+    private textZoom = 1;
+
+    private measureTextZoom() {
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:absolute;visibility:hidden;font-size:100px;width:1em;height:1px';
+        document.body.append(probe);
+        this.textZoom = probe.getBoundingClientRect().width / 100 || 1;
+        probe.remove();
+    }
+
     private textStyle(ann: Annotation) {
         return {
-            'font-size': `${ann.fontSize || 12}px`,
+            // The true size on this page: the same share of the page as in the saved PDF. (The
+            // screen used a fixed size, so on a phone text was saved at half the size shown.)
+            'font-size': `${(ann.fontSize || 12) * TEXT_PT * this.pixelsPerPoint / this.textZoom}px`,
             'font-weight': ann.fontWeight || 'normal',
             'font-family': ann.fontFamily || 'Amiri',
             'color': ann.color || 'black',
@@ -3373,6 +3437,7 @@ export class PdfWorkspace extends LitElement {
                 ${this.renderWorkspaceSidebar()}
 
                 <div class="viewport ${this.interactionManager.isDragging ? 'drag-active' : ''}" @mousedown=${this.onContainerClick} @touchstart=${this.onContainerClick}>
+                    ${this.renderCertificateWarning()}
                     ${this.renderHandoverBanner()}
                     ${this.renderWorkspaceTopControls()}
                     <div class="page-container" data-testid="page-container" @mousedown=${this.startMarqueeSelection}>
@@ -3396,7 +3461,7 @@ export class PdfWorkspace extends LitElement {
                             const isText = ann.type === 'date' || ann.type === 'identity';
                             const isLocked = !!ann.lockedByChain;
                             return html`
-                                <div class="draggable ${isSelected ? 'selected' : ''} ${isLocked ? 'locked' : ''}"
+                                <div class="draggable ${isText ? 'text-item' : ''} ${isSelected ? 'selected' : ''} ${isLocked ? 'locked' : ''}"
                                      data-testid="annotation-${ann.id}"
                                      data-ann-id=${ann.id}
                                      data-locked="${isLocked ? 'true' : 'false'}"

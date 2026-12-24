@@ -52,6 +52,8 @@ export class AppRoot extends LitElement {
     private logoTapCount = 0;
     private logoTapTimeout: any = null;
     @state() showExitConfirm = false;
+    /** "Open the new file?": asked when it would replace unfinished work. */
+    @state() replaceQuestion: {name: string; answer: (replace: boolean) => void} | null = null;
     @state() showPrivacyModal = false;
     /** An unfinished document kept on this device (step 3), offered on the home screen. */
     @state() draftInfo: {name: string; count: number} | null = null;
@@ -318,6 +320,10 @@ export class AppRoot extends LitElement {
     // Android Back: close the top dialog first (as Escape would), and only then go back a
     // screen. Leaving the editor with a dialog still open froze the app (bug O1).
     private handleBackButton() {
+        if (this.replaceQuestion) {
+            this.answerReplace(false);
+            return;
+        }
         if (this.showExitConfirm) {
             this.showExitConfirm = false;
             return;
@@ -395,7 +401,25 @@ export class AppRoot extends LitElement {
         return next;
     }
 
+    /** The document whose unfinished work a new file would replace; null: nothing to lose. */
+    private async unfinishedName(): Promise<string | null> {
+        if (this.mode === 'workspace') return this.workspace?.isDirty ? this.workspace.pdfName : null;
+        return (await readDraftInfo())?.name ?? null;
+    }
+
+    private answerReplace(replace: boolean) {
+        const answer = this.replaceQuestion?.answer;
+        this.replaceQuestion = null;
+        answer?.(replace);
+    }
+
     private async openInWorkspace(data: Uint8Array, name: string) {
+        const unfinished = await this.unfinishedName();
+        if (unfinished !== null) {
+            this.setLoading(false);
+            const replace = await new Promise<boolean>((answer) => { this.replaceQuestion = {name: unfinished, answer}; });
+            if (!replace) return;
+        }
         const sizeInMB = data.byteLength / (1024 * 1024);
         if (sizeInMB > (isNativeOrSmallViewport() ? 25 : 50)) {
             if (!confirm(i18n.t('fileTooBigMsg').replace('{size}', sizeInMB.toFixed(1)))) return;
@@ -409,6 +433,12 @@ export class AppRoot extends LitElement {
             const workspace = await this.resolveWorkspace();
             if (!workspace) throw new Error('Workspace component not ready');
             await workspace.loadPdf(data, name);
+            // Only now that the new file is really open: a locked or broken file must not cost
+            // the user the old work.
+            if (unfinished !== null) {
+                await workspace.dropStoredDraft();
+                this.draftInfo = null;
+            }
             this.logMarker('[OWQ][WORKSPACE_LOADED]');
         } catch (e) {
             this.logMarker('[OWQ][WORKSPACE_LOAD_FAILED]');
@@ -418,6 +448,7 @@ export class AppRoot extends LitElement {
             if (locked) this.showToast(i18n.t('lockedPdf'), 8000);
             else this.showToast(i18n.t('errorLoading'));
             this.mode = 'home';
+            void Promise.resolve(this.workspace?.draftIdle?.()).then(() => this.refreshDraftInfo());
         } finally {
             this.setLoading(false);
         }
@@ -877,6 +908,27 @@ export class AppRoot extends LitElement {
         `;
     }
 
+    private renderReplaceModal() {
+        if (!this.replaceQuestion) return '';
+        const [before, after] = i18n.t('replaceText').split('{name}');
+        return html`
+            <owq-modal .open=${true}
+                       .closeOnBackdrop=${false}
+                       data-testid="replace-modal"
+                       ariaLabel="${i18n.t('replaceTitle')}"
+                       @modal-close=${() => this.answerReplace(false)}>
+                <h2 class="modal-title">${i18n.t('replaceTitle')}</h2>
+                <p class="modal-copy replace-copy">${before}<strong><bdi>${this.replaceQuestion.name}</bdi></strong>${after}</p>
+                <div class="modal-actions">
+                    <button class="btn btn-primary modal-btn-flex" id="btn-replace-keep" data-testid="btn-replace-keep" autofocus
+                            @click=${() => this.answerReplace(false)}>${i18n.t('replaceKeep')}</button>
+                    <button class="btn modal-btn-flex" id="btn-replace-open" data-testid="btn-replace-open"
+                            @click=${() => this.answerReplace(true)}>${i18n.t('replaceOpen')}</button>
+                </div>
+            </owq-modal>
+        `;
+    }
+
     private renderExitConfirmModal() {
         if (!this.showExitConfirm) return '';
         return html`
@@ -921,6 +973,7 @@ export class AppRoot extends LitElement {
             ${this.renderDiagnosticsModal()}
             ${this.renderVerifyModal()}
             ${this.renderExitConfirmModal()}
+            ${this.renderReplaceModal()}
         `;
     }
 }
