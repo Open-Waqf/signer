@@ -12,7 +12,10 @@ const SHARE_CACHE_KEY = '/__owq_shared_pdf__';
 const SHARE_DEFAULT_NAME = 'Shared_Document.pdf';
 
 cleanupOutdatedCaches();
-precacheAndRoute(self.__WB_MANIFEST);
+// Any "?..." is ignored when looking for a cached page: the app itself uses /?lang=ar (picked
+// language, shared links) and /?id=... (the audit page's QR code), and offline these
+// addresses showed the browser's error page instead of the app.
+precacheAndRoute(self.__WB_MANIFEST, {ignoreURLParametersMatching: [/.*/]});
 clientsClaim();
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
