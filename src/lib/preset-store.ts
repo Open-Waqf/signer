@@ -71,6 +71,19 @@ export async function persistLastUsed(mode: string, dataURL: string): Promise<vo
     }
 }
 
+/** Delete every saved signature, initials, stamp and last-used drawing ("Forget My Data"). */
+export async function clearAllPresets(): Promise<void> {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE, 'readwrite');
+        tx.objectStore(STORE).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+}
+
 export async function clearLastUsed(mode: string): Promise<void> {
     try {
         const db = await openDb();

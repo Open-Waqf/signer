@@ -30,6 +30,7 @@ import {preferences} from './lib/preferences';
 import {isNativeOrSmallViewport, isNativePlatform, PLAY_URL, showPlayLink} from './lib/runtime-platform';
 import {requestStoragePersistence} from './lib/storage-persistence';
 import {clearDraft, readDraft, readDraftInfo} from './lib/draft-store';
+import {clearAllPresets} from './lib/preset-store';
 
 @customElement('app-root')
 export class AppRoot extends LitElement {
@@ -501,7 +502,13 @@ export class AppRoot extends LitElement {
     clearAppCache() {
         if (confirm(i18n.t('confirmClear'))) {
             preferences.clearAll();
-            void clearDraft().catch(() => undefined).finally(() => window.location.reload());
+            // Everything this app keeps on the device: settings (above), saved signatures and
+            // stamps, the unfinished document, and a shared file still waiting to be opened.
+            void Promise.allSettled([
+                clearDraft(),
+                clearAllPresets(),
+                'caches' in window ? caches.delete(IncomingFileController.SHARE_CACHE_NAME) : Promise.resolve(false),
+            ]).finally(() => window.location.reload());
         }
     }
 
