@@ -57,12 +57,8 @@ async function runOnMainThread(type: 'CALCULATE_SHA256' | 'CALCULATE_DETERMINIST
             .map((b) => b.toString(16).padStart(2, '0'))
             .join('');
     }
-    const {PDFDocument} = await import('pdf-lib');
-    const pdfDoc = await PDFDocument.load(data, {updateMetadata: false});
-    pdfDoc.setSubject('');
-    pdfDoc.setCreationDate(new Date(0));
-    pdfDoc.setModificationDate(new Date(0));
-    const normalized = await pdfDoc.save();
+    const {normalizeForHash} = await import('./normalize-for-hash');
+    const normalized = await normalizeForHash(data);
     const hashBuffer = await crypto.subtle.digest('SHA-256', normalized as any);
     return Array.from(new Uint8Array(hashBuffer))
         .map((b) => b.toString(16).padStart(2, '0'))

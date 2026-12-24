@@ -8,7 +8,8 @@
   - `lib/pdf/audit-page-service.ts`
   - `lib/pdf/signature-chain-service.ts` (signer history consistency, information only)
   - `lib/pdf/cms-signature-service.ts` (certificate signing; its heavy libraries load only when used)
-  - `lib/pdf/hash.worker.ts` (hashing and normalization off the main thread)
+  - `lib/pdf/hash.worker.ts` (hashing off the main thread; `hash-service.ts` falls back to the main thread)
+  - `lib/pdf/normalize-for-hash.ts` (what the signer history hash covers: shared by the worker and its fallback)
   - `lib/pdf/constants.ts`
 
 ## pdf.js assets

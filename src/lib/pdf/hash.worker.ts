@@ -1,4 +1,4 @@
-import {PDFDocument, PDFName} from 'pdf-lib';
+import {normalizeForHash} from './normalize-for-hash';
 
 self.onmessage = async (event: MessageEvent) => {
     const {id, type, data} = event.data;
@@ -24,21 +24,5 @@ async function calculateSHA256(data: Uint8Array): Promise<string> {
 }
 
 async function calculateDeterministicHashIgnoringSubject(fileData: Uint8Array): Promise<string> {
-    const pdfDoc = await PDFDocument.load(fileData, {updateMetadata: false});
-    pdfDoc.setSubject('');
-    pdfDoc.setCreationDate(new Date(0));
-    pdfDoc.setModificationDate(new Date(0));
-    // The signer chain payload is mirrored into a redundant /OpenWaqfChain info-dict
-    // key by setSignaturesSubject(). It must be excluded from the deterministic hash
-    // exactly like Subject — otherwise the integrity anchor computed over the
-    // provisional payload (before finalization) never matches the finalized payload
-    // stored in the saved file, breaking chain verification and the handover flow.
-    try {
-        const infoDict = (pdfDoc as any).getInfoDict();
-        infoDict.delete(PDFName.of('OpenWaqfChain'));
-    } catch {
-        // No info dict present (or key already absent) — nothing to strip.
-    }
-    const normalized = await pdfDoc.save();
-    return calculateSHA256(normalized);
+    return calculateSHA256(await normalizeForHash(fileData));
 }
