@@ -221,8 +221,10 @@ function undo(msg) {
 // --- 4. Build and checks ---
 console.log('\n▶ Production build…');
 if (!run('npm', ['run', 'build'])) undo('The production build failed.');
-console.log('▶ npm run check…');
-if (!run('npm', ['run', 'check'])) undo('npm run check failed.');
+// Every test, on every screen, against the build above: exactly what goes live. Before the
+// tag, because the tag deploys the website and nothing stops the Android bundle after it.
+console.log('▶ npm run check (production build)…');
+if (!run('npm', ['run', 'check', '--', '--build'])) undo('npm run check failed.');
 // Signer has no native code of its own (only Capacitor and its plugins), so there is
 // nothing to unit-test on the Android side: building the debug app proves the Android
 // project, plugins and Gradle setup still work.

@@ -1469,8 +1469,8 @@ test.describe.serial('🛡️ Open Waqf Signer: robust UX & Navigation Audit', (
         // Simulate a save already in progress, then fire another save() — the guard
         // must make it a no-op (previously it re-entered and orphaned the first save).
         await ws.evaluate((el) => { (el as any).isSaving = true; });
-        await ws.evaluate((el) => { (el as any).saveDocument(); });
-        await page.waitForTimeout(150);
+        // Awaited: without the guard this would finish a whole save and open the sheet.
+        await ws.evaluate((el) => (el as any).saveDocument());
 
         await expect(ws.getByTestId('proof-modal')).toHaveCount(0);
     });

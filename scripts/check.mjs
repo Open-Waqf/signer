@@ -11,10 +11,15 @@
  * The fast checks run first, so a typo fails in seconds, not after the test suite.
  *
  *   npm run check -- --desktop    also run every test on a desktop screen (GitHub always does)
+ *   npm run check -- --build      every screen, against the production build in dist/ (what
+ *                                 the release script and GitHub run: it is what users get,
+ *                                 with the offline service worker)
  */
 import {spawnSync} from 'node:child_process';
 
-const desktop = process.argv.includes('--desktop');
+const build = process.argv.includes('--build');
+const desktop = build || process.argv.includes('--desktop');
+if (build) process.env.TEST_BUILD = '1';
 const projects = desktop ? [] : ['--project=phone', '--project=phone-ar'];
 
 const steps = [
