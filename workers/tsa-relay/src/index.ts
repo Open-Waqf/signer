@@ -5,7 +5,8 @@ export interface RelayEnv {
 
 const DEFAULT_UPSTREAM_URL = 'https://freetsa.org/tsr';
 const DEFAULT_TIMEOUT_MS = 3000;
-const MAX_QUERY_BYTES = 64 * 1024;
+// A timestamp request (RFC 3161) holds one hash: under 100 bytes. 1 KB leaves room.
+const MAX_QUERY_BYTES = 1024;
 // The website and the Android app (Capacitor serves it from https://localhost).
 // ALLOWED_ORIGIN may list several origins, separated by commas.
 const DEFAULT_ALLOWED_ORIGIN = 'https://sign.open-waqf.org,https://localhost';
@@ -60,6 +61,11 @@ export async function handleTsaRelayRequest(
     const queryBytes = new Uint8Array(await request.arrayBuffer());
     if (queryBytes.length === 0 || queryBytes.length > MAX_QUERY_BYTES) {
         return new Response('Invalid query payload size', {status: 400, headers: cors});
+    }
+    // It is a DER SEQUENCE that starts with version 1. Anything else is not for FreeTSA.
+    const body = queryBytes[1] < 0x80 ? 2 : 2 + (queryBytes[1] & 0x7f);
+    if (queryBytes[0] !== 0x30 || queryBytes[body] !== 0x02 || queryBytes[body + 1] !== 0x01 || queryBytes[body + 2] !== 0x01) {
+        return new Response('Not a timestamp request', {status: 400, headers: cors});
     }
 
     const controller = new AbortController();
