@@ -378,5 +378,5 @@ GitHub Actions deploy workflow for relay:
 
 <div align="center">
 <p><em>Built with ❤️ for the Ummah and Humanity.</em></p>
-<p><small>Released under Polyform Noncommercial License 1.0.0</small></p>
+<p><small>Released under the PolyForm Perimeter License 1.0.1. Free to use, also at work. You may not offer a competing app made from this code.</small></p>
 </div>

@@ -2,10 +2,10 @@
 
 ## The "Polyform" License
 
-This project is released under the **Polyform Noncommercial License 1.0.0**.
+This project is released under the **PolyForm Perimeter License 1.0.1**.
 
-* **You CAN:** Use this code for personal, educational, or non-profit/Waqf purposes.
-* **You CANNOT:** Sell this software or use it for commercial gain without a separate agreement.
+* **You CAN:** Use this software for any purpose, also at work, and change it for yourself.
+* **You CANNOT:** Give or sell others a competing app made from this code, with or without ads, without a separate agreement.
 
 ## How to Contribute
 
