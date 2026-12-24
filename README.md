@@ -169,6 +169,7 @@ TypeScript is pinned to 6.0.x on purpose. Read [docs/DEPENDENCIES.md](docs/DEPEN
 |---|---|
 | `npm run dev` | Run the app in the browser, with live reload |
 | `npm run check` | Typecheck, translations and all tests: run before every commit |
+| `npm run check -- --build` | The same on every screen, against the production build in `dist/` (offline included). The release script runs this before it tags |
 | `npm run test:build` | All tests against the production build |
 | `npm run build` | Production build into `dist/` |
 | `npm run android:run` | Build and install **Signer Dev** on your USB phone |
