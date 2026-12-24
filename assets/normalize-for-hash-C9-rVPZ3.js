@@ -1,0 +1,1 @@
+import{a as e,i as t,s as n}from"./index-BRBDTe3t.js";t();async function r(t){let r=await e.load(t,{updateMetadata:!1});r.setSubject(``),r.setCreationDate(new Date(0)),r.setModificationDate(new Date(0));try{r.getInfoDict().delete(n.of(`OpenWaqfChain`))}catch{}return r.save()}export{r as normalizeForHash};

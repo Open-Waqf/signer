@@ -1,0 +1,1 @@
+function e(e){return new Worker(new URL(`hash.worker-C7LFY4HL.js`,import.meta.url).href,{name:e?.name})}export{e as default};
