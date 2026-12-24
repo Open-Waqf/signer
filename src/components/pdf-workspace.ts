@@ -2636,10 +2636,10 @@ export class PdfWorkspace extends LitElement {
         // tsaVerified is only true when an RFC-3161 token came back; offline/timeout
         // saves fall back to the device clock and must be flagged to the user.
         this.lastSaveTsaVerified = latestSig?.tsaVerified !== false;
-        this.signaturesChain = result.signatures;
-        this.loadedBytes = result.pdfBytes;
-        this.openedDocumentHash = result.signatures[result.signatures.length - 1]?.integrityAnchorHash || result.finalHash;
-        this.previousHashManuallyVerified = true;
+        // The editor stays on the document as it was opened (its bytes, its signer history):
+        // the items are still editable, so the next Finish must start again from there.
+        // Switching to the saved file here added a signer at every Finish, and a draft made
+        // afterwards held the items twice (audit Dec 2026).
         this.lastSaveCanShare = fileService.canShareFiles();
         this.showProofModal = !suppressProofModal;
         this.dispatchEvent(new CustomEvent('set-loading', {detail: false, bubbles: true, composed: true}));

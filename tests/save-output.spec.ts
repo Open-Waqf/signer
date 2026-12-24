@@ -61,4 +61,34 @@ test.describe('26. Saved file @phone', () => {
         expect(ys).toHaveLength(2);
         expect(Math.abs(ys[0] - ys[1]), 'footers on separate lines').toBeGreaterThan(5);
     });
+
+    test('26.3 Finishing twice records one signer, not two', async ({page}) => {
+        await page.goto('/');
+        await page.getByTestId('btn-sample').click();
+        await expect(page.getByTestId('btn-exit')).toBeVisible();
+        await tid(page, 'btn-add-date').click();
+        await save(page);
+        await page.keyboard.press('Escape'); // close the sheet, keep editing
+        await tid(page, 'btn-add-date').click();
+        const second = await save(page);
+        const doc = await PDFDocument.load(second, {updateMetadata: false});
+        const chain = JSON.parse(doc.getSubject()!.replace('OWQ_CHAIN:', ''));
+        expect(chain.signatures).toHaveLength(1);
+    });
+
+    test('26.4 A draft made after a Finish reopens the original document, not the signed copy', async ({page}) => {
+        await page.goto('/');
+        await page.getByTestId('btn-sample').click();
+        await expect(page.getByTestId('btn-exit')).toBeVisible();
+        await tid(page, 'btn-add-date').click();
+        await save(page);
+        await page.keyboard.press('Escape');
+        await tid(page, 'btn-add-date').click();
+        await page.waitForTimeout(1200); // autosave
+        page.once('dialog', (d) => d.accept());
+        await page.reload();
+        await page.getByTestId('btn-draft-continue').click();
+        await expect(page.locator('pdf-workspace [data-testid^="annotation-"]')).toHaveCount(2);
+        expect(await page.getByTestId('handover-banner').count(), 'not a file "signed by someone else"').toBe(0);
+    });
 });
