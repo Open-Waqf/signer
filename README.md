@@ -376,7 +376,15 @@ GitHub Actions deploy workflow for relay:
 
 ---
 
+## Licence
+
+[PolyForm Perimeter 1.0.1](LICENSE). Free to use, also at work. You may not offer a competing app made from this code,
+even a free one, without our written permission.
+
+**Why this licence?** This app is a gift: free, with no ads. We do not want someone to copy it, add ads or trackers, and
+sell it to the people it was made for. We chose PolyForm Perimeter because it still lets everyone use the app at work.
+It also blocks free copies, so if you want to publish one for a good purpose, write to us: contact@open-waqf.org
+
 <div align="center">
 <p><em>Built with ❤️ for the Ummah and Humanity.</em></p>
-<p><small>Released under the PolyForm Perimeter License 1.0.1. Free to use, also at work. You may not offer a competing app made from this code.</small></p>
 </div>

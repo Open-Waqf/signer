@@ -5,7 +5,7 @@
 This project is released under the **PolyForm Perimeter License 1.0.1**.
 
 * **You CAN:** Use this software for any purpose, also at work, and change it for yourself.
-* **You CANNOT:** Give or sell others a competing app made from this code, with or without ads, without a separate agreement.
+* **You CANNOT:** Give or sell others a competing app made from this code, with or without ads, without our written permission.
 
 ## How to Contribute
 
