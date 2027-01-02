@@ -60,8 +60,11 @@ Do not upgrade these, and decline any tool (npm, Dependabot) that offers to.
     to its own colour conversion.
   - Versions 5.6.83 up to (not including) 6.2.108 have a JavaScript-execution advisory.
     Never go back into that range.
-  - pdf.js 6 needs a newer browser engine. Phones whose Android System WebView no longer
-    updates (mostly Android 7) may fail to show PDFs.
+  - pdf.js 6.5 needs Chromium 119 or newer: it calls `Promise.withResolvers`. Measured with
+    old Chromium builds: 115 and older start the app but open no PDF, 93 and older do not even
+    start it. 119 is also the last WebView made for Android 7. In the Android app
+    `public/old-webview.js` shows a page that says what to update. After a pdf.js upgrade,
+    measure again, and change the test in that file if the lowest version moved.
 - **Android Gradle Plugin 9 / Gradle 9**: the app's `build.gradle` uses
   `proguard-android-optimize.txt` (AGP 9 rejects `proguard-android.txt`). Upgrade Gradle
   with `./gradlew wrapper --gradle-version <x>` from the `android/` folder.
