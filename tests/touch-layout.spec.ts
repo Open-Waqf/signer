@@ -74,6 +74,29 @@ test('36.3 Sideways, the tools are beside the page and the signature window fits
     }
 });
 
+test('36.8 Sideways, the fixed buttons of the signature window hide nothing @phone', async ({page}) => {
+    await page.setViewportSize({width: 955, height: 432});
+    await openSample(page, 'ar');
+    await page.getByTestId('m-btn-add-sig').click();
+    await page.getByTestId('btn-sig-type').click();
+    await expect(page.getByTestId('input-typed-sig')).toHaveAttribute('dir', 'rtl'); // the hint is Arabic
+    const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+    const clear = await box('btn-clear-sig');
+    for (const id of ['btn-sig-font-script', 'btn-sig-font-ruqaa', 'btn-save-preset']) {
+        const b = await box(id);
+        expect(b.y + b.height, id).toBeLessThanOrEqual(clear.y + 1);
+    }
+    // On a lower screen the rows scroll, and none of them shows under Done.
+    await page.setViewportSize({width: 740, height: 340});
+    const done = await box('btn-save-sig');
+    const under = await page.evaluate(([x, y]) => {
+        let el = document.elementFromPoint(x, y);
+        while (el?.shadowRoot?.elementFromPoint(x, y) && el.shadowRoot.elementFromPoint(x, y) !== el) el = el.shadowRoot.elementFromPoint(x, y);
+        return el?.className;
+    }, [done.x + done.width / 2, done.y + done.height + 5]);
+    expect(under).toBe('actions');
+});
+
 test('36.4 Turning the phone fits the page again and keeps the items @phone', async ({page}) => {
     await page.setViewportSize({width: 360, height: 740});
     await openSample(page);

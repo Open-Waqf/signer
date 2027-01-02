@@ -163,6 +163,7 @@ export class SignatureModal extends LitElement {
         .font-choice {
             font-size: 1.15rem;
             text-transform: none;
+            white-space: nowrap;
         }
 
         .actions {
@@ -362,7 +363,7 @@ export class SignatureModal extends LitElement {
 
             .sig-layout {
                 display: grid;
-                grid-template-columns: minmax(0, 1fr) 220px;
+                grid-template-columns: minmax(0, 1fr) max(220px, 30vw);
                 column-gap: 12px;
                 align-items: start;
             }
@@ -398,8 +399,16 @@ export class SignatureModal extends LitElement {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
                 gap: 6px;
                 position: sticky;
-                bottom: 0;
+                /* Down to the edge of the window, or the rows behind show under Done. */
+                bottom: -10px;
+                margin-bottom: -10px;
+                padding-block: 4px 10px;
                 background: var(--bg-surface, #fff);
+            }
+
+            /* Nothing saved yet: the line says nothing useful and costs height here. */
+            .presets-section.none {
+                display: none;
             }
 
             .actions .btn-primary {
@@ -985,7 +994,7 @@ export class SignatureModal extends LitElement {
                     <h3 class="modal-title">
                         ${this.mode === 'initials' ? i18n.t('addInitials') : i18n.t('addSig')}</h3>
 
-                    <div class="presets-section">
+                    <div class="presets-section ${this.presets.length === 0 ? 'none' : ''}">
                         <div class="presets-label">${i18n.t('savedPresets')}${this.presets.length === 0 ? `: ${i18n.t('noPresets')}` : ''}</div>
                         ${this.presets.length === 0 ? '' : html`
                             <div class="presets-strip">
@@ -1043,7 +1052,7 @@ export class SignatureModal extends LitElement {
 
                     ${this.entryMode === 'type' ? html`
                         <input type="text" class="input-field typed-input" id="input-typed-sig" data-testid="input-typed-sig"
-                               dir="auto" maxlength="40" autocomplete="name"
+                               dir=${this.typedText ? 'auto' : i18n.lang === 'ar' ? 'rtl' : 'ltr'} maxlength="40" autocomplete="name"
                                aria-label="${i18n.t('typeYourName')}" placeholder="${i18n.t('typeYourName')}"
                                .value=${this.typedText}
                                @input=${(e: Event) => this.onTypedInput((e.target as HTMLInputElement).value)}>
