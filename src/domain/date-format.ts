@@ -12,7 +12,7 @@ export const isDateFormat = (value: unknown): value is DateFormat =>
 const locale = (lang: string) => (lang === 'en' ? 'en-GB' : lang);
 
 // Hijri month names, our own: Android's WebView has none for these languages and prints a
-// Gregorian name and era instead ("15 July 1448 BC", seen on a moto g75, Dec 2026).
+// Gregorian name and era instead ("15 July 1448 BC").
 // Usual spellings per language; ar uses the common Moroccan/Levantine forms.
 const HIJRI_MONTHS: Record<string, string[]> = {
     en: ['Muharram', 'Safar', 'Rabi I', 'Rabi II', 'Jumada I', 'Jumada II', 'Rajab', 'Shaban', 'Ramadan', 'Shawwal', 'Dhul-Qadah', 'Dhul-Hijjah'],

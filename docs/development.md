@@ -8,9 +8,31 @@
   into `public/`).
 * **Cryptography:** Web Crypto (`crypto.subtle`) for SHA-256, `node-forge` and `@signpdf` for certificate signatures.
 * **Offline:** a Workbox service worker (`src/sw.ts`) precaches the app and receives shared files.
-* **Module map:** [architecture/](architecture/) (app shell, workspace, PDF pipeline). Dependency rules: [DEPENDENCIES.md](DEPENDENCIES.md).
 * **Search engines:** `public/sitemap.xml` lists one page per language, and the app gives each one its own title,
   description and canonical address (`updateMeta` in `src/lib/i18n-service.ts`).
+
+## Where things are
+
+| Path | What it does |
+|---|---|
+| `src/app-root.ts` | Home screen, dialogs, messages, Back button. Hands a file to the editor with `loadPdf` |
+| `src/components/pdf-workspace.ts` | The editor: page, items, saving, unfinished work. Sends `toast`, `set-loading` and `exit-workspace` to `app-root` |
+| `src/components/signature-modal.ts` | The signature window and the saved signatures |
+| `src/components/controllers/`, `src/features/workspace/` | Parts of the editor: undo, moving items, pinch zoom, the code check, saving |
+| `src/features/intake/` | Files that come from other apps |
+| `src/features/verify/` | The Verify screen |
+| `src/lib/pdf-engine.ts` | The one entry to the PDF code: open, draw, save, check. Its parts are in `src/lib/pdf/` |
+| `src/lib/draft-store.ts`, `preset-store.ts`, `preferences.ts` | What is kept on the device |
+| `src/lib/file-service.ts` | Pick, save and share files, on the web and on Android |
+| `src/i18n/locales.ts` | Every text, in five languages |
+| `workers/tsa-relay/` | The timestamp relay |
+
+Rules that must hold:
+
+* Files signed with older versions must still open and check. Keep the prefixes `OWQ_CHAIN:` and
+  `OWQ_AUDIT_PAGE_V1:` (`src/lib/pdf/constants.ts`), and what `normalize-for-hash.ts` covers.
+* `hash.worker.ts` and its fallback in `hash-service.ts` must give the same hash.
+* Tests find elements by `data-testid`: keep these names.
 
 ## Setup
 
@@ -97,25 +119,8 @@ npm run android:live   # the phone loads the app from this computer and updates 
 
 After a live session, run `npm run android:run` once so the phone has a normal build again.
 
-First time only: Settings → About phone → tap "Build number" 7 times, then Developer
-options → USB debugging on, plug in, tap "Allow".
-
-**Over Wi-Fi (no cable):** phone and computer on the same Wi-Fi. On the phone: Developer
-options → Wireless debugging on → "Pair device with pairing code". Use the `adb` from the
-Android SDK (`~/Android/Sdk/platform-tools/adb`): an older system `adb` (for example
-version 34 from the Linux package) fails to pair. Stop the old one first so the two do not
-clash.
-
-```bash
-adb kill-server                                   # the system adb, if it is running
-~/Android/Sdk/platform-tools/adb pair <ip>:<pairing-port> <code>
-~/Android/Sdk/platform-tools/adb mdns services    # shows <ip>:<connect-port> (_adb-tls-connect)
-~/Android/Sdk/platform-tools/adb connect <ip>:<connect-port>
-```
-
-If an emulator is also known, `cap run` asks which device to use: pass the phone, for
-example `npm run android:run -- --target <device name from adb devices>`. The project's
-scripts already put the SDK's `adb` first. Turn Wireless debugging off when you are done.
+With several devices, name one: `npm run android:run -- --target <device name from adb devices>`. The scripts use the
+`adb` of the Android SDK. For Wi-Fi debugging, use that one too: an old system `adb` can fail to pair.
 
 ## App icons
 
@@ -173,8 +178,8 @@ and the script prints the one command that finishes it.
 npm run android:release
 ```
 
-Builds the signed `.aab` for Play Console (nothing is uploaded). Unlock the Cryptomator vault
-first. Signing comes from `android/keystore.properties` (git-ignored: `storeFile`,
+Builds the signed `.aab` for Play Console (nothing is uploaded). Keep the key file outside this
+repository. Signing comes from `android/keystore.properties` (git-ignored: `storeFile`,
 `storePassword`, `keyAlias`, `keyPassword`), else from `SIGNER_KEYSTORE`, `SIGNER_KS_PASS`,
 `SIGNER_KEY_ALIAS` [`SIGNER_KEY_PASS`], else it asks. The script checks the bundle is signed with the key Play Console expects
 (SHA-1 `BB:7B:A6:…:8A:08`) and stops if not. Without any signing setup, Gradle still builds an
@@ -182,32 +187,13 @@ unsigned bundle, so Android Studio and CI keep working.
 
 ## Timestamp relay (Cloudflare Worker)
 
-If the app is hosted on GitHub Pages, deploy the TSA relay as a separate Cloudflare Worker:
+The website is on GitHub Pages, so the relay is a separate Cloudflare Worker: `workers/tsa-relay/`.
 
-* Worker source: `workers/tsa-relay/src/index.ts`
-* Worker config: `workers/tsa-relay/wrangler.toml`
-* Recommended route: `https://tsa.open-waqf.org/api/tsa`
-
-Runtime behavior:
-
-* Browser sends RFC 3161 query bytes to `VITE_TSA_RELAY_URL`.
-* Relay forwards only timestamp-query bytes to FreeTSA (`https://freetsa.org/tsr`).
-* PDF bytes are never uploaded.
-
-App setting (in `.env.production`, so every production build has it: website and Android app):
-
-* `VITE_TSA_RELAY_URL=https://tsa.open-waqf.org/api/tsa`
-
-The dev server does not set it, so timestamps there use the device clock. The relay answers browsers only from the
-addresses in `ALLOWED_ORIGIN` (`workers/tsa-relay/wrangler.toml`), and accepts only small RFC 3161 requests.
-
-Required CSP update (already included in `index.html`):
-
-* `connect-src 'self' data: https://tsa.open-waqf.org`
-
-GitHub Actions deploy workflow for relay:
-
-* `.github/workflows/deploy-tsa-relay.yml`
-* Requires secrets:
-  * `CLOUDFLARE_API_TOKEN`
-  * `CLOUDFLARE_ACCOUNT_ID`
+* The app sends it a small RFC 3161 request (a hash, never the PDF), and the relay forwards it to FreeTSA
+  (`https://freetsa.org/tsr`).
+* Production builds get its address from `VITE_TSA_RELAY_URL` in `.env.production`. The dev server does not set it, so
+  timestamps there use the device clock.
+* It answers browsers only from the addresses in `ALLOWED_ORIGIN` (`workers/tsa-relay/wrangler.toml`).
+* If its address changes, change `connect-src` in `index.html` too.
+* `.github/workflows/deploy-tsa-relay.yml` deploys it on a push to `develop` that changes `workers/tsa-relay/`. It needs
+  the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.

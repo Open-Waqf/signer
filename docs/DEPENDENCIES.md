@@ -35,7 +35,7 @@ Do not upgrade these, and decline any tool (npm, Dependabot) that offers to.
 
 | What | Kind | Stay on | Why | Before moving on |
 |---|---|---|---|---|
-| `typescript` | Tool | `6.0.x` | TypeScript 7 ships no `tsserver` (still true for 7.0.2), so IntelliJ loses type checking. | IntelliJ supports TypeScript 7. |
+| `typescript` | Tool | `6.0.x` | TypeScript 7 ships no `tsserver` (still true for 7.0.2), so code editors that use it lose type checking. | Your editor supports TypeScript 7. |
 
 ## Upgrade notes (things that broke once, and how they were fixed)
 
@@ -44,14 +44,13 @@ Do not upgrade these, and decline any tool (npm, Dependabot) that offers to.
   signing) fails if this comes back.
 - **`buffer`** must stay a direct dependency. The certificate signing libraries
   (`@signpdf/*`) expect Node's `Buffer`, and the app loads this package for them at signing
-  time. It used to arrive through the QR scanner libraries, so removing those (Nov 2026)
+  time. It used to arrive through the QR scanner libraries, so removing those
   silently broke certificate signing. Test 4.5 catches this.
 - **pdf.js 6** (`pdfjs-dist`):
   - `PDFDocumentProxy.destroy()` is gone. Call `doc.loadingTask.destroy()`.
   - JBIG2 and CCITT (fax) images and JPEG 2000 images, common in scans and archives, are
     decoded with files in `public/wasm/`, passed as `wasmUrl`. Without them those pages
     render blank, with no error. Tests 11.1 (CCITT) and 11.2 (JPEG 2000) catch this.
-    The JPEG 2000 files were missing until Nov 2026 (pdf.js 6.5 upgrade).
   - After each pdf.js upgrade, copy `cmaps/`, `standard_fonts/`, the four `jbig2` files and
     the four `openjpeg` files (`LICENSE_*`, `.wasm`, `_nowasm_fallback.js`) from
     `node_modules/pdfjs-dist/` into `public/`. The `_nowasm_fallback.js` files are for old
@@ -69,8 +68,8 @@ Do not upgrade these, and decline any tool (npm, Dependabot) that offers to.
   `proguard-android-optimize.txt` (AGP 9 rejects `proguard-android.txt`). Upgrade Gradle
   with `./gradlew wrapper --gradle-version <x>` from the `android/` folder.
 - **AGP must not be newer than Android Studio supports**, or Studio refuses to sync.
-  Android Studio 2025.3 supports AGP up to 9.2 (we use 9.2.1). Update Studio first
-  (JetBrains Toolbox), then take the AGP version its upgrade assistant offers.
+  Android Studio 2025.3 supports AGP up to 9.2 (we use 9.2.1). Update Studio first,
+  then take the AGP version its upgrade assistant offers.
 
 ## Traps to keep
 
@@ -85,9 +84,9 @@ Do not upgrade these, and decline any tool (npm, Dependabot) that offers to.
 
 ## Other exact versions (no known trap)
 
-`@capacitor/status-bar` `8.0.4`, `lit` `3.3.3`, `node-forge` `1.4.2`, `pdf-lib` `1.17.1`
-and `@playwright/test` `1.64.0` are written as exact versions, but nothing is known to
-break on newer releases. Update them like any other package, with the full test suite.
+`@capacitor/status-bar`, `lit`, `node-forge`, `pdf-lib` and `@playwright/test` are written as exact
+versions in `package.json`, but nothing is known to break on newer releases. Update them like any other
+package, with the full test suite.
 `node-forge` parses user certificates, so take its security releases quickly.
 `pdfjs-dist` is exact on purpose: the files copied into `public/` (cmaps, fonts, wasm) must
 match its version, so upgrade it by hand following the notes above.

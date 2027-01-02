@@ -39,8 +39,8 @@ npm run dev      # the app at http://localhost:5173
 npm run check    # types, translations and the browser tests
 ```
 
-* [Build, test and release](docs/development.md): Android build, phone tests, signing, release command, timestamp relay.
-* [Architecture](docs/architecture/) and [dependency rules](docs/DEPENDENCIES.md): read the rules before an upgrade.
+* [Build, test and release](docs/development.md): Android build, phone tests, signing, release command, timestamp relay, and where things are in the code.
+* [Dependency rules](docs/DEPENDENCIES.md): read them before an upgrade.
 
 ## Licence
 

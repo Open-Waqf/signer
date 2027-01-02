@@ -19,7 +19,7 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
     ignore:
-      # TypeScript 7 ships no tsserver, so IntelliJ loses type checking.
+      # TypeScript 7 ships no tsserver, so code editors that use it lose type checking.
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
       # pdf.js files are copied into public/ (cmaps, fonts, wasm) and must match the

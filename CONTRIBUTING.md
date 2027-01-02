@@ -18,12 +18,6 @@ This project is released under the **PolyForm Perimeter License 1.0.1**.
    client-side app: documents never leave the device.
 5. **Dependencies:** Read [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) before upgrading anything.
 
-## Developer Setup
+## Developer setup
 
-```bash
-npm ci
-npm run dev       # http://localhost:5173
-npm run check     # before every commit
-```
-
-More commands (phone, release): see [Build, test and release](docs/development.md).
+See [Build, test and release](docs/development.md).
