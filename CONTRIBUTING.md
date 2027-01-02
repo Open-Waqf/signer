@@ -26,4 +26,4 @@ npm run dev       # http://localhost:5173
 npm run check     # before every commit
 ```
 
-More commands (phone, release): see the Development section of the [README](README.md).
+More commands (phone, release): see [Build, test and release](docs/development.md).

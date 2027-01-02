@@ -33,8 +33,8 @@ Only the latest release, on the website and on Google Play.
 
 ## What is not a security problem
 
-- The legal weight of a signature. The README says what kind of signature this is and what it does not prove.
-- The signer record in the PDF metadata can be edited by anyone: the README says so, and the fingerprint is the
+- The legal weight of a signature. `docs/how-signing-works.md` says what kind of signature this is and what it does not prove.
+- The signer record in the PDF metadata can be edited by anyone: `docs/how-signing-works.md` says so, and the fingerprint is the
   check that counts.
 - Problems that need a phone or a browser that is already taken over (rooted phone, malware, a hostile browser
   extension).
