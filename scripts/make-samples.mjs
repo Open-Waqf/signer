@@ -34,14 +34,20 @@ await page.setContent(`<style>
 </style><body>x</body>`);
 await page.evaluate(() => Promise.all([document.fonts.load('40px Amiri'), document.fonts.load('40px Noto')]));
 
-/** One line of text as a PNG (3x for sharpness): {png, width, height} in PDF points. */
+/**
+ * One line of text as a PNG (3x for sharpness): {png, width, height, pad} in PDF points.
+ * `pad` is empty space at both sides: some letters, such as an Arabic ع at the start of a
+ * line, reach past the measured width and were cut off.
+ */
 const drawLine = (text, size, color, dir) => page.evaluate(({text, size, color, dir}) => {
     const scale = 3;
     const family = /[؀-ۿ]/.test(text) ? 'Amiri' : 'Noto';
     const c = document.createElement('canvas');
     const ctx = c.getContext('2d');
     ctx.font = `${size * scale}px ${family}`;
-    const width = Math.ceil(ctx.measureText(text).width) + 4;
+    ctx.direction = dir;
+    const pad = Math.ceil(size * scale / 2);
+    const width = Math.ceil(ctx.measureText(text).width) + 2 * pad;
     const height = Math.ceil(size * scale * 1.6);
     c.width = width;
     c.height = height;
@@ -50,8 +56,8 @@ const drawLine = (text, size, color, dir) => page.evaluate(({text, size, color, 
     ctx.textBaseline = 'middle';
     ctx.direction = dir;
     ctx.textAlign = 'left';
-    ctx.fillText(text, 2, height / 2);
-    return {png: c.toDataURL('image/png'), width: width / scale, height: height / scale};
+    ctx.fillText(text, pad, height / 2);
+    return {png: c.toDataURL('image/png'), width: width / scale, height: height / scale, pad: pad / scale};
 }, {text, size, color, dir});
 
 for (const {code, dir} of langs) {
@@ -63,7 +69,7 @@ for (const {code, dir} of langs) {
     const place = async (text, size, color, top) => {
         const line = await drawLine(text, size, color, dir);
         const image = await doc.embedPng(line.png);
-        const x = dir === 'rtl' ? 595.28 - margin - line.width : margin;
+        const x = dir === 'rtl' ? 595.28 - margin - line.width + line.pad : margin - line.pad;
         pdfPage.drawImage(image, {x, y: 841.89 - top - line.height, width: line.width, height: line.height});
     };
     await place(title, 24, '#0054b5', 70);
