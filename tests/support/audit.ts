@@ -34,6 +34,9 @@ export async function signAndRead(page: Page, signedPdf?: Buffer, handoverCode?:
     const chunks: Buffer[] = [];
     for await (const chunk of stream) chunks.push(chunk as Buffer);
     const pdf = Buffer.concat(chunks);
+    // The draft is deleted just after the file is handed over: a reload before that keeps it.
+    await expect(page.getByTestId('proof-modal')).toBeVisible();
+    await page.locator('pdf-workspace').evaluate((el: any) => el.draftIdle());
     await page.getByTestId('btn-saved-details').click();
     const code = (await page.getByTestId('saved-handover-code').innerText()).trim();
 

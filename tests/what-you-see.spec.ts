@@ -191,6 +191,10 @@ test.describe('33. Nothing is replaced or broken without a word @phone', () => {
         await page.getByTestId('btn-cert-confirm').click();
         await expect(page.getByTestId('cert-password-modal')).toBeHidden();
         const signed = await save(page);
+        // The draft is deleted just after the file is handed over: a reload before that keeps it,
+        // and the app then asks before it opens the next file.
+        await expect(page.getByTestId('proof-modal')).toBeVisible();
+        await page.locator('pdf-workspace').evaluate((el: any) => el.draftIdle());
 
         await open(page, signed, 'signed.pdf');
         const banner = page.getByTestId('certificate-warning');
