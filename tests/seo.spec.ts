@@ -12,7 +12,7 @@ test('the home page names what the app does and is its own canonical page', asyn
 
 for (const [lang, title] of [
     ['ar', /الموقّع المفتوح: وقّع ملف PDF مجاناً/],
-    ['fr', /signer un PDF gratuit, sans inscription/],
+    ['fr', /signer un PDF gratuitement, hors ligne, sans compte/],
     ['es', /firmar PDF gratis, sin registro/],
     ['it', /firma PDF gratis, offline/],
 ] as const) {

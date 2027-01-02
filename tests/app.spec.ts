@@ -355,7 +355,9 @@ test.describe.serial('🛡️ Open Waqf Signer: robust UX & Navigation Audit', (
 
         await page.getByTestId('input-verify-hash').fill(generatedHash);
         await page.getByTestId('btn-check-hash').click();
-        await expect(page.getByTestId('integrity-success')).toBeVisible();
+        await expect(page.getByTestId('verify-answer')).toHaveAttribute('data-answer', 'intact');
+        // One answer on the screen, not a second message that says the same.
+        await expect(page.locator('.toast.show')).toHaveCount(0);
 
         const chainSuccess = page.getByTestId('chain-success');
         const chainFail = page.getByTestId('chain-fail');
@@ -1049,7 +1051,7 @@ test.describe.serial('🛡️ Open Waqf Signer: robust UX & Navigation Audit', (
         // Hash check (fail)
         await page.getByTestId('input-verify-hash').fill('wrong_hash');
         await page.getByTestId('btn-check-hash').click();
-        await expect(page.getByTestId('integrity-fail')).toBeVisible();
+        await expect(page.getByTestId('verify-answer')).toHaveAttribute('data-answer', 'changed');
         await expect(page.getByTestId('hash-normalized')).toBeVisible();
 
         await page.getByTestId('btn-close-verify').click();
@@ -1976,7 +1978,6 @@ test.describe('10. Finish and Saved sheet', () => {
             await page.goto(`/?lang=${lang}`);
             await page.getByTestId('btn-sample').click();
             await expect(page.getByTestId('btn-exit')).toBeVisible();
-            // More Tools makes the bottom tool row overflow; Finish must not scroll away with it.
             await page.getByTestId('m-btn-toggle-advanced').click();
             await page.getByTestId('m-btn-add-date').click();
 
@@ -1988,8 +1989,8 @@ test.describe('10. Finish and Saved sheet', () => {
             expect(box!.x).toBeGreaterThanOrEqual(0);
             expect(box!.x + box!.width).toBeLessThanOrEqual(360);
             expect(box!.y + box!.height).toBeLessThanOrEqual(740);
-            // It sits on the bottom edge of the screen, under the thumb.
-            expect(box!.y).toBeGreaterThan(740 - 120);
+            // It sits in the top bar: at the bottom it squeezed the tools on a small phone.
+            expect(box!.y).toBeLessThan(64);
             expect(box!.height).toBeGreaterThanOrEqual(44);
             // The top-row copy is hidden on phones so there is only one Finish.
             await expect(page.getByTestId('btn-save')).toBeHidden();
@@ -2049,15 +2050,15 @@ test.describe('10. Finish and Saved sheet', () => {
         await expect(page.getByTestId('btn-share-saved')).toHaveCount(0);
     });
 
-    test('10.6 With a phone gesture bar, Finish sits just above it, not double spaced @phone', async ({page}) => {
+    test('10.6 With a phone gesture bar, the tools sit just above it, not double spaced @phone', async ({page}) => {
         // Emulate Android's gesture bar (48 px), as the real app reports it through env(safe-area-inset-*).
         const cdp = await page.context().newCDPSession(page);
         await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets: {top: 44, bottom: 48, left: 0, right: 0}});
         await page.goto('/');
         await page.getByTestId('btn-sample').click();
-        const finish = page.getByTestId('m-btn-finish');
-        await expect(finish).toBeVisible();
-        const box = (await finish.boundingBox())!;
+        const tool = page.getByTestId('m-btn-add-sig');
+        await expect(tool).toBeVisible();
+        const box = (await tool.boundingBox())!;
         const gap = page.viewportSize()!.height - (box.y + box.height);
         // The gesture bar takes 48 px; the toolbar adds only a little padding under the button.
         expect(gap).toBeGreaterThanOrEqual(48);
@@ -2312,27 +2313,31 @@ test.describe('15. Phone editor layout @phone', () => {
         expect(fits).toBe(true);
     });
 
-    test('15.7 The bottom bar (Sign, Date, Stamp, More tools, Finish) fits a 360 px phone in every language', async ({browser}) => {
-        for (const locale of ['en', 'fr', 'ar']) {
-            const ctx = await browser.newContext({...devices['Pixel 5'], viewport: {width: 360, height: 740}, locale});
+    test('15.7 All tools fit a small phone in every language, with Finish apart from them', async ({browser}) => {
+        for (const [locale, width] of [['en', 320], ['fr', 320], ['es', 320], ['it', 360], ['ar', 360]] as const) {
+            const ctx = await browser.newContext({...devices['Pixel 5'], viewport: {width, height: 740}, locale});
             const page = await ctx.newPage();
             await page.goto('/');
             await page.getByTestId('btn-sample').click();
             await expect(page.getByTestId('btn-exit')).toBeVisible();
             await expect(page.getByTestId('m-btn-add-stamp'), `${locale}: stamp is a basic tool`).toBeVisible();
+            await page.getByTestId('m-btn-toggle-advanced').click();
             const bar = await page.locator('pdf-workspace').evaluate((el) => {
                 const root = (el as HTMLElement).shadowRoot!;
                 const tools = root.querySelector('.bottom-tools') as HTMLElement;
-                const last = [...tools.querySelectorAll('button')].pop()!.getBoundingClientRect();
-                const finish = root.querySelector('.finish-bottom')!.getBoundingClientRect();
-                const rtl = getComputedStyle(tools).direction === 'rtl';
+                const finish = root.querySelector('[data-testid="m-btn-finish"]')!.getBoundingClientRect();
+                const boxes = [...tools.querySelectorAll('button')].map((b) => ({
+                    name: b.textContent!.trim(), r: b.getBoundingClientRect(), cut: b.scrollWidth > b.clientWidth + 1,
+                }));
                 return {
                     scrolls: tools.scrollWidth > tools.clientWidth + 1,
-                    overlap: rtl ? finish.right - last.left : last.right - finish.left,
+                    under: boxes.filter(({r}) => r.top < finish.bottom).map((b) => b.name),
+                    small: boxes.filter(({r}) => r.width < 44 || r.height < 44).map((b) => b.name),
+                    off: boxes.filter(({r}) => r.left < 0 || r.right > innerWidth || r.bottom > innerHeight).map((b) => b.name),
+                    cut: boxes.filter((b) => b.cut).map((b) => b.name),
                 };
             });
-            expect(bar.scrolls, `${locale}: no hidden tools`).toBe(false);
-            expect(bar.overlap, `${locale}: Finish covers no tool`).toBeLessThanOrEqual(0);
+            expect(bar, locale).toEqual({scrolls: false, under: [], small: [], off: [], cut: []});
             await ctx.close();
         }
     });

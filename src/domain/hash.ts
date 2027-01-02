@@ -13,6 +13,6 @@ export function strictOrNormalizedHash(input: string): string {
 
 export function groupedHashPreview(hash: string): string {
     if (!hash) return '';
-    return hash.match(/.{1,4}/g)?.join(' ') ?? hash;
+    return hash.match(/.{1,8}/g)?.join(' ') ?? hash;
 }
 

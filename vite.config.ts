@@ -26,11 +26,10 @@ export default defineConfig({
                 name: 'Open Signer',
                 short_name: 'Signer',
                 start_url: "/",
-                description: 'Secure, Offline, Free PDF Signer.',
+                description: 'Sign PDFs on your device. Offline. Free.',
                 theme_color: '#ffffff',
                 background_color: '#ffffff',
                 display: 'standalone',
-                orientation: 'portrait',
                 share_target: {
                     action: '/?share-target',
                     method: 'POST',

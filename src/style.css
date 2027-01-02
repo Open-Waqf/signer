@@ -131,6 +131,11 @@ body {
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+/* The app's font on every control (browsers use their own otherwise). */
+button, input, select, textarea {
+    font-family: inherit;
+}
+
 /* Allow the root component to fill the body */
 app-root {
     flex: 1;
@@ -304,50 +309,37 @@ app-root {
     margin-top: 15px;
 }
 
-/* Unfinished document kept on this device (draft autosave): one slim line. */
+/* Unfinished document kept on this device (draft autosave): what it is, then what to do. */
 .draft-card {
     width: 100%;
-    box-sizing: border-box;
     margin-bottom: 14px;
-    padding: 6px 6px 6px 12px;
+    padding: 10px 12px;
     border-radius: var(--radius-md);
     background: var(--bg-muted);
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
+    gap: 6px;
     text-align: start;
-    font-size: 0.88rem;
+    font-size: 0.92rem;
 }
 
 .draft-card-text {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    color: var(--text-sub);
 }
 
 .draft-card-name {
-    margin-inline-start: 4px;
+    overflow-wrap: anywhere;
+    text-align: start;
 }
 
-.draft-card-count {
-    color: var(--text-sub);
-    margin-inline-start: 4px;
+.draft-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
-.draft-card .btn-sm {
-    min-height: 36px;
-    padding: 4px 12px;
-    flex: none;
-}
-
-.draft-card-delete {
-    min-width: 36px;
-    padding: 4px 8px;
-    font-size: 1.1rem;
-    background: transparent;
-    border-color: transparent;
+.draft-card-actions .btn {
+    padding: 8px 16px;
 }
 
 
@@ -616,7 +608,8 @@ app-root {
 .modal-link {
     color: var(--primary);
     display: block;
-    margin-bottom: 4px;
+    min-height: 44px;
+    align-content: center;
 }
 
 .privacy-heading {
@@ -624,7 +617,7 @@ app-root {
 }
 
 .privacy-model-text {
-    color: var(--success);
+    color: var(--success-text);
 }
 
 .btn-full {
@@ -715,7 +708,8 @@ app-root {
 
 .verify-details > summary {
     cursor: pointer;
-    padding: 10px 2px;
+    padding: 12px 2px;
+    min-height: 44px;
     color: var(--text-sub);
     font-weight: 600;
 }
@@ -803,9 +797,11 @@ app-root {
     margin-top: 8px;
     background: var(--bg-muted);
     font-family: monospace;
-    font-size: 0.75rem;
+    font-size: 0.8rem;
     color: var(--text-main);
-    word-break: break-all;
+    /* Left to right from its first letter, in Arabic too; lines break between the groups. */
+    direction: ltr;
+    text-align: left;
 }
 
 .alert-top-gap {

@@ -1,7 +1,7 @@
 // ui.ts: one test, two screen sizes.
 //
-// On phones (screen 768 px wide or less) the toolbar buttons live in the bottom bar and have
-// an `m-` test id; on desktop they live in the top toolbar. `tid(page, 'btn-add-date')`
+// On phones (screen 768 px wide or less) the tools live in the bottom bar, Finish in the top
+// bar, and both have an `m-` test id; on desktop they live in the top toolbar. `tid(page, 'btn-add-date')`
 // returns the button that is actually on screen, so the same test runs in both projects.
 import type {Locator, Page} from '@playwright/test';
 
@@ -15,6 +15,8 @@ const PHONE_ID: Record<string, string> = {
     'btn-toggle-advanced': 'm-btn-toggle-advanced',
     'btn-cert-sign': 'm-btn-cert-sign',
     'btn-save': 'm-btn-finish',
+    'btn-zoom-in': 'm-btn-zoom-in',
+    'btn-zoom-out': 'm-btn-zoom-out',
     // On phones the two option switches sit in the bottom bar with the other tools.
     'btn-toggle-footer': 'm-btn-toggle-footer',
     'btn-toggle-audit': 'm-btn-toggle-audit',

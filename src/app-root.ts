@@ -286,7 +286,19 @@ export class AppRoot extends LitElement {
         }
     }
 
+    /** The first tap on Delete only asks; the second one, within 3 seconds, deletes. */
+    @state() private draftDeleteAsked = false;
+    private draftDeleteTimer: ReturnType<typeof setTimeout> | null = null;
+
     private async discardDraft() {
+        if (this.draftDeleteTimer) clearTimeout(this.draftDeleteTimer);
+        this.draftDeleteTimer = null;
+        if (!this.draftDeleteAsked) {
+            this.draftDeleteAsked = true;
+            this.draftDeleteTimer = setTimeout(() => { this.draftDeleteAsked = false; }, 3000);
+            return;
+        }
+        this.draftDeleteAsked = false;
         await clearDraft().catch(() => undefined);
         this.draftInfo = null;
     }
@@ -294,18 +306,23 @@ export class AppRoot extends LitElement {
     private renderDraftCard() {
         if (!this.draftInfo || this.verifyMode) return '';
         return html`
-            <!-- One slim line, so it never looks like an alert or part of another message. -->
             <div class="draft-card" id="draft-card" data-testid="draft-card" role="status">
                 <span class="draft-card-text">
-                    <strong>${i18n.t('draftTitle')}</strong>
-                    <span class="draft-card-name" dir="auto">${this.draftInfo.name}</span>
-                    <span class="draft-card-count">(${i18n.t('draftItems').replace('{count}', String(this.draftInfo.count))})</span>
+                    ${i18n.t('draftTitle')}
+                    <span class="draft-card-count">${this.draftInfo.count === 1
+                        ? i18n.t('draftItemOne')
+                        : i18n.t('draftItems').replace('{count}', String(this.draftInfo.count))}</span>
                 </span>
-                <button class="btn btn-primary btn-sm" id="btn-draft-continue" data-testid="btn-draft-continue" @click=${this.continueDraft}>
-                    ${i18n.t('draftContinue')}
-                </button>
-                <button class="btn btn-sm draft-card-delete" id="btn-draft-discard" data-testid="btn-draft-discard"
-                        aria-label="${i18n.t('draftDiscard')}" title="${i18n.t('draftDiscard')}" @click=${this.discardDraft}>×</button>
+                <strong class="draft-card-name" dir="auto">${this.draftInfo.name}</strong>
+                <span class="draft-card-actions">
+                    <button class="btn btn-primary" id="btn-draft-continue" data-testid="btn-draft-continue" @click=${this.continueDraft}>
+                        ${i18n.t('draftContinue')}
+                    </button>
+                    <button class="btn ${this.draftDeleteAsked ? 'btn-danger' : ''}" id="btn-draft-discard" data-testid="btn-draft-discard"
+                            aria-label="${this.draftDeleteAsked ? i18n.t('confirmDeletePreset') : i18n.t('draftDiscard')}" @click=${this.discardDraft}>
+                        ${this.draftDeleteAsked ? i18n.t('confirmDeletePreset') : i18n.t('delete')}
+                    </button>
+                </span>
             </div>
         `;
     }
@@ -822,7 +839,9 @@ export class AppRoot extends LitElement {
                 <h3 class="verify-step-title">${i18n.t('strictIntegrityTitle')}</h3>
                 <p class="verify-step-note">${i18n.t('strictIntegrityHelp')}</p>
                 <div class="verify-hash-row">
-                    <input type="text" class="input-field" data-testid="input-verify-hash" .value="${this.verifyHashInput}"
+                    <input type="text" class="input-field" data-testid="input-verify-hash" dir=${this.verifyHashInput ? 'ltr' : i18n.lang === 'ar' ? 'rtl' : 'ltr'}
+                           aria-label="${i18n.t('fingerprintLabel')}" autocomplete="off" spellcheck="false"
+                           .value="${this.verifyHashInput}"
                            @input="${(e: any) => {
                                this.verifyHashInput = e.target.value;
                                this.integrityStatus = 'idle';
@@ -838,12 +857,6 @@ export class AppRoot extends LitElement {
                         ${this.groupedHashPreview(this.normalizedHashInput())}
                     </div>
                 ` : ''}
-                ${this.integrityStatus === 'success' ? html`
-                    <div class="alert-box alert-success alert-top-gap" data-testid="integrity-success"
-                         .innerHTML=${i18n.t('strictVerified')}></div>` : ''}
-                ${this.integrityStatus === 'fail' ? html`
-                    <div class="alert-box alert-error alert-top-gap" data-testid="integrity-fail"
-                         .innerHTML=${i18n.t('strictMismatch')}></div>` : ''}
             </div>
         `;
     }
@@ -880,7 +893,9 @@ export class AppRoot extends LitElement {
                 <!-- Information, not proof: the signer history can be written by anyone. -->
                 <div class="info-panel alert-top-gap" data-testid="chain-success"
                      .innerHTML=${(this.integrityStatus === 'success' ? i18n.t('chainValidated') : i18n.t('chainValidatedPreliminary'))
-                         .replace('{count}', String(this.chainStatus.total || 0))}></div>
+                         .replace('{signers}', this.chainStatus.total === 1
+                             ? i18n.t('signersOne')
+                             : i18n.t('signersMany').replace('{count}', String(this.chainStatus.total || 0)))}></div>
             ` : ''}
             </details>
             <!-- A broken signer history is a warning: always visible. -->

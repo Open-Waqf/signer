@@ -26,6 +26,28 @@ export const sharedStyles = css`
         user-select: none;
     }
 
+    /* The app's font on every control (browsers use their own otherwise). */
+    button, input, select, textarea {
+        font-family: inherit;
+    }
+
+    .input-field {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 12px 14px;
+        border: 1px solid var(--border-input, #958a78);
+        border-radius: var(--radius-md, 10px);
+        font-size: 1rem;
+        outline: none;
+        background: var(--bg-surface, #ffffff);
+        color: var(--text-main, #1f2937);
+    }
+
+    .input-field:focus {
+        border-color: var(--primary, #1d4ed8);
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+
     /* RTL Support */
     :host-context([dir="rtl"]) .mirror-rtl,
     :host([dir="rtl"]) .mirror-rtl,

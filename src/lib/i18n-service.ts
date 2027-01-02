@@ -85,7 +85,7 @@ class I18nService {
 
     private updateMeta() {
         const title = this.t('pageTitle');
-        const desc = this.t('appDesc') || "Secure, Offline, Free PDF Signer."; // Ensure this key exists in locales
+        const desc = this.t('appDesc');
 
         // 1. Browser Title
         document.title = title;

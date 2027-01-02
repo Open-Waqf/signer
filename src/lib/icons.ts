@@ -15,6 +15,24 @@ export const ICONS = {
             <line x1="9" y1="20" x2="15" y2="20"/>
             <line x1="12" y1="4" x2="12" y2="20"/>
         </svg>`,
+    initials: html`
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 14 6.5 5 10 14M4.3 11h4.4"/>
+            <path d="M14 14V5h3a2.25 2.25 0 0 1 0 4.5h-3 3.5a2.25 2.25 0 0 1 0 4.5z"/>
+            <path d="M3 20h18"/>
+        </svg>`,
+    pages: html`
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+            <rect x="8" y="3" width="12" height="15" rx="2"/>
+            <path d="M4 7v12a2 2 0 0 0 2 2h9"/>
+        </svg>`,
+    bookmark: html`
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 3h12v18l-6-4-6 4z"/>
+        </svg>`,
     identity: html`
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
              stroke-linecap="round" stroke-linejoin="round">

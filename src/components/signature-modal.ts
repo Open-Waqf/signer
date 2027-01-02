@@ -1,6 +1,7 @@
 import {css, html, LitElement} from 'lit';
 import {customElement, property, query, state} from 'lit/decorators.js';
 import {i18n} from '../lib/i18n-service';
+import {ICONS} from '../lib/icons';
 import {sharedStyles} from '../styles/shared-styles';
 import {TranslationKey} from '../i18n/locales';
 import {HapticService} from '../lib/haptic-service';
@@ -135,7 +136,7 @@ export class SignatureModal extends LitElement {
         .input-mode .btn,
         .font-choice {
             flex: 1;
-            min-height: 40px;
+            min-height: 44px;
             padding: 6px 10px;
         }
 
@@ -146,25 +147,6 @@ export class SignatureModal extends LitElement {
             border-color: var(--primary, #1d4ed8);
             color: var(--primary, #1d4ed8);
             background: color-mix(in srgb, var(--primary, #1d4ed8), transparent 92%);
-        }
-
-        /* .input-field lives in style.css, which does not reach inside this component. */
-        .input-field {
-            width: 100%;
-            padding: 12px 16px;
-            border: 1px solid var(--border-input, #958a78);
-            border-radius: var(--radius-md, 10px);
-            box-sizing: border-box;
-            font-family: inherit;
-            font-size: 1rem;
-            outline: none;
-            background: var(--bg-surface, #ffffff);
-            color: var(--text-main, #1f2937);
-        }
-
-        .input-field:focus {
-            border-color: var(--primary, #1d4ed8);
-            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
         }
 
         .typed-input {
@@ -192,37 +174,42 @@ export class SignatureModal extends LitElement {
 
         .color-strip {
             display: flex;
-            gap: 12px;
+            gap: 6px;
             align-items: center;
-            margin-bottom: 14px;
+            margin-bottom: 10px;
         }
 
+        /* A 32 px ink dot inside a 44 px area to touch. */
         .color-swatch {
-            width: 36px;
-            height: 36px;
-            border-radius: 50%;
-            border: 3px solid transparent;
+            width: 44px;
+            height: 44px;
+            display: grid;
+            place-items: center;
+            border: none;
+            background: transparent;
             cursor: pointer;
             padding: 0;
             flex-shrink: 0;
-            transition: transform 0.15s, border-color 0.15s;
         }
 
-        .color-swatch:hover {
-            transform: scale(1.1);
+        .color-swatch::before {
+            content: '';
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: var(--ink);
         }
 
-        .color-swatch.selected {
-            border-color: var(--text-sub-strong, #4b5563);
+        .color-swatch.selected::before {
             box-shadow: 0 0 0 2px var(--bg-surface, #fff), 0 0 0 4px var(--text-sub-strong, #4b5563);
         }
 
         .presets-section {
-            margin-bottom: 14px;
+            margin-bottom: 10px;
         }
 
         .presets-label {
-            font-size: 0.75rem;
+            font-size: 0.85rem;
             color: var(--text-sub, #6b7280);
             margin-bottom: 8px;
             text-align: start;
@@ -230,8 +217,9 @@ export class SignatureModal extends LitElement {
 
         .presets-strip {
             display: flex;
-            gap: 10px;
+            gap: 18px;
             flex-wrap: wrap;
+            padding-top: 10px;
         }
 
         .preset-item {
@@ -258,44 +246,51 @@ export class SignatureModal extends LitElement {
             object-fit: contain;
         }
 
+        /* A small × to see, a 44 px area to touch. Always visible: hover does not exist on
+           a phone, and a hidden button is hard to find anywhere. */
         .preset-delete {
             position: absolute;
-            top: -6px;
-            right: -6px;
-            width: 20px;
-            height: 20px;
-            border-radius: 50%;
-            background: rgba(220, 38, 38, 0.9);
-            color: var(--bg-surface, #fff);
-            border: none;
-            cursor: pointer;
-            font-size: 10px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
+            top: -18px;
+            right: -18px;
+            width: 44px;
+            height: 44px;
+            display: grid;
+            place-items: center;
             padding: 0;
+            border: none;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        .preset-delete i {
+            display: grid;
+            place-items: center;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            border: 1px solid #f5c2c2;
+            background: var(--bg-surface, #fff);
+            color: #dc2626;
+            font-style: normal;
+            font-size: 12px;
             line-height: 1;
-            opacity: 0;
-            transition: opacity 0.15s;
         }
 
-        .preset-item:hover .preset-delete, .preset-item:active .preset-delete, .preset-delete:focus {
-            opacity: 1;
+        .preset-item.asking {
+            border-color: #dc2626;
         }
 
-        /* Touch devices have no hover — keep the delete affordance visible. */
-        @media (pointer: coarse) {
-            .preset-delete {
-                opacity: 1;
-            }
-        }
-
-        .preset-delete.confirm {
-            opacity: 1;
-            background: var(--success, #1e8449);
-            width: auto;
-            padding: 0 6px;
-            border-radius: 10px;
+        .preset-ask {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            border-radius: 4px;
+            background: #dc2626;
+            color: #fff;
+            font-size: 0.7rem;
+            font-weight: 700;
+            line-height: 1.15;
         }
 
         .preset-name {
@@ -312,17 +307,10 @@ export class SignatureModal extends LitElement {
             text-overflow: ellipsis;
         }
 
-        .no-presets {
-            font-size: 0.75rem;
-            color: var(--workspace-thumb-index, #9ca3af);
-            text-align: start;
-            font-style: italic;
-        }
-
         .save-preset-row {
             display: flex;
             justify-content: flex-start;
-            margin-bottom: 14px;
+            margin-bottom: 6px;
         }
 
         .save-name-row {
@@ -343,7 +331,10 @@ export class SignatureModal extends LitElement {
         }
 
         .save-preset-row .btn {
-            width: 100%;
+            border: none;
+            background: transparent;
+            color: var(--primary, #1d4ed8);
+            padding: 6px 8px;
         }
 
         .save-error {
@@ -358,11 +349,57 @@ export class SignatureModal extends LitElement {
 
         .actions .btn {
             width: 100%;
+            padding-inline: 6px;
         }
 
-        @media (max-width: 480px) {
+        /* A phone on its side: the pad takes the full height, the rest stands beside it. */
+        @media (min-width: 560px) and (max-height: 500px) and (orientation: landscape) {
+            :host {
+                --owq-modal-max-width: 100vw;
+                --owq-modal-padding: 6px;
+                --owq-modal-content-padding: 10px;
+            }
+
+            .sig-layout {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) 220px;
+                column-gap: 12px;
+                align-items: start;
+            }
+
+            .sig-layout > * {
+                grid-column: 2;
+            }
+
+            .sig-layout > canvas {
+                grid-column: 1;
+                grid-row: 1 / span 12;
+                position: sticky;
+                top: 0;
+                aspect-ratio: auto;
+                height: calc(100dvh - 48px);
+                min-height: 0;
+                margin: 0;
+            }
+
+            .modal-title {
+                margin-bottom: 4px;
+                text-align: start;
+            }
+
+            .presets-section,
+            .color-strip,
+            .input-mode,
+            .save-preset-row {
+                margin-bottom: 4px;
+            }
+
             .actions {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 6px;
+                position: sticky;
+                bottom: 0;
+                background: var(--bg-surface, #fff);
             }
 
             .actions .btn-primary {
@@ -437,6 +474,7 @@ export class SignatureModal extends LitElement {
         const img = new Image();
         img.onload = () => {
             if (!this.ctx) return;
+            this.resizeSource = null;
             this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
             const {drawWidth, drawHeight, offsetX, offsetY} = this.getFittedImageLayout(img.width, img.height);
@@ -482,6 +520,9 @@ export class SignatureModal extends LitElement {
         };
     }
 
+    /** The pad as it was last drawn on, before any resize. */
+    private resizeSource: HTMLCanvasElement | null = null;
+
     resizeCanvas() {
         const rect = this.canvas.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
@@ -491,9 +532,12 @@ export class SignatureModal extends LitElement {
             if (this.canvas.width === nextWidth && this.canvas.height === nextHeight) return;
 
             // Preserve current drawing across viewport resizes (mobile URL/status bar changes).
-            const snapshot = document.createElement('canvas');
+            // Until something new is drawn, every resize starts from the same picture: fitting
+            // the last result again made the signature smaller at each turn of the phone.
             const hadPixels = this.canvas.width > 0 && this.canvas.height > 0;
-            if (hadPixels) {
+            const snapshot = this.resizeSource ?? document.createElement('canvas');
+            if (hadPixels && !this.resizeSource) {
+                this.resizeSource = snapshot;
                 snapshot.width = this.canvas.width;
                 snapshot.height = this.canvas.height;
                 snapshot.getContext('2d')?.drawImage(this.canvas, 0, 0);
@@ -512,7 +556,11 @@ export class SignatureModal extends LitElement {
                 if (this.entryMode === 'type' && this.typedText.trim()) {
                     void this.renderTyped();
                 } else if (hadPixels) {
-                    this.ctx.drawImage(snapshot, 0, 0, nextWidth, nextHeight);
+                    // Same shape, centred: turning the phone must not stretch the signature.
+                    const fit = Math.min(nextWidth / snapshot.width, nextHeight / snapshot.height);
+                    const w = snapshot.width * fit;
+                    const h = snapshot.height * fit;
+                    this.ctx.drawImage(snapshot, (nextWidth - w) / 2, (nextHeight - h) / 2, w, h);
                 } else if (this.originalData) {
                     this.drawFromData(this.originalData);
                 }
@@ -558,6 +606,7 @@ export class SignatureModal extends LitElement {
         if (token !== this.typedRenderToken || !this.ctx || !this.canvas) return;
         const ctx = this.ctx;
         const text = this.typedText.trim();
+        this.resizeSource = null;
         ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
         this.originalData = null;
         this.isDirty = text.length > 0;
@@ -670,6 +719,7 @@ export class SignatureModal extends LitElement {
 
     start(e: { clientX: number, clientY: number }) {
         this.isDrawing = true;
+        this.resizeSource = null;
         this.hasCommittedStroke = false;
         this.points = [this.penPoint(e)];
         // The page before this stroke: on release the whole stroke is drawn again, so its
@@ -713,6 +763,7 @@ export class SignatureModal extends LitElement {
         HapticService.impact();
         this.typedRenderToken++;
         this.typedText = '';
+        this.resizeSource = null;
         this.ctx?.clearRect(0, 0, this.canvas.width, this.canvas.height);
         this.isDirty = false;
         this.originalData = null;
@@ -930,19 +981,26 @@ export class SignatureModal extends LitElement {
             <owq-modal .open=${true}
                        .center=${true}
                        @modal-close=${() => this.remove()}>
+                <div class="sig-layout">
                     <h3 class="modal-title">
                         ${this.mode === 'initials' ? i18n.t('addInitials') : i18n.t('addSig')}</h3>
 
                     <div class="presets-section">
-                        <div class="presets-label">${i18n.t('savedPresets')}</div>
-                        ${this.presets.length === 0 ? html`
-                            <div class="no-presets">${i18n.t('noPresets')}</div>
-                        ` : html`
+                        <div class="presets-label">${i18n.t('savedPresets')}${this.presets.length === 0 ? `: ${i18n.t('noPresets')}` : ''}</div>
+                        ${this.presets.length === 0 ? '' : html`
                             <div class="presets-strip">
                                 ${this.presets.map(p => html`
-                                    <div class="preset-item" title="${p.name}" data-testid="preset-${p.id}" @click=${() => this.usePreset(p)}>
+                                    <div class="preset-item ${this.pendingDeleteId === p.id ? 'asking' : ''}" title="${p.name}" data-testid="preset-${p.id}"
+                                         @click=${() => {
+                                             // While one asks "Tap again to delete": a tap on it deletes, elsewhere cancels.
+                                             if (this.pendingDeleteId === p.id) this.requestDeletePreset(p.id);
+                                             else if (this.pendingDeleteId) this.clearPendingDelete();
+                                             else this.usePreset(p);
+                                         }}>
                                         <img src="${p.dataURL}" alt="${p.name}">
-                                        <span class="preset-name">${p.name}</span>
+                                        ${this.pendingDeleteId === p.id
+                                            ? html`<span class="preset-ask" role="status">${i18n.t('confirmDeletePreset')}</span>`
+                                            : html`<span class="preset-name">${p.name}</span>`}
                                         <button
                                             class="preset-delete ${this.pendingDeleteId === p.id ? 'confirm' : ''}"
                                             data-testid="btn-delete-preset-${p.id}"
@@ -951,7 +1009,7 @@ export class SignatureModal extends LitElement {
                                             @click=${(e: Event) => {
                                                 e.stopPropagation();
                                                 this.requestDeletePreset(p.id);
-                                            }}>${this.pendingDeleteId === p.id ? '✓' : '✕'}</button>
+                                            }}><i aria-hidden="true">✕</i></button>
                                     </div>
                                 `)}
                             </div>
@@ -963,7 +1021,7 @@ export class SignatureModal extends LitElement {
                             <button
                                 class="color-swatch ${this.inkColor === c.value ? 'selected' : ''}"
                                 data-testid="color-${c.value}"
-                                style="background:${c.value}"
+                                style="--ink:${c.value}"
                                 title="${i18n.t(c.labelKey)}"
                                 aria-label="${i18n.t(c.labelKey)}"
                                 aria-pressed="${this.inkColor === c.value}"
@@ -1031,7 +1089,7 @@ export class SignatureModal extends LitElement {
                                     ?disabled=${this.presets.length >= MAX_PRESETS || (!this.isDirty && !this.originalData)}
                                     title=${this.presets.length >= MAX_PRESETS ? i18n.t('presetMaxReached') : ''}
                                     @click=${() => this.saveAsPreset()}>
-                                + ${i18n.t('savePresetShort')}
+                                ${ICONS.bookmark} ${i18n.t('savePresetNext')}
                             </button>
                         </div>
                     `}
@@ -1047,6 +1105,7 @@ export class SignatureModal extends LitElement {
                                 ?disabled=${!this.isDirty && !this.originalData}
                                 @click=${() => this.save()}>${i18n.t('done')}</button>
                     </div>
+                </div>
             </owq-modal>
         `;
     }

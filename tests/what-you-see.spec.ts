@@ -93,7 +93,7 @@ test.describe('32. What you see is what is saved', () => {
         await tid(page, 'btn-add-date').click();
         await page.getByTestId('btn-font-up').click();
         await page.getByTestId('btn-font-up').click();
-        for (let i = 0; i < 2; i++) await page.getByTestId('btn-zoom-in').click();
+        for (let i = 0; i < 2; i++) await tid(page, 'btn-zoom-in').click();
         await page.waitForTimeout(700);
         const shown = await shownBox(page);
         expectSame(shown, await savedBox(await save(page)), 'zoomed');

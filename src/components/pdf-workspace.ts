@@ -15,6 +15,10 @@ import {clearDraft, writeDraftPdf, writeDraftState, type Draft, type DraftState}
 import {preferences} from '../lib/preferences';
 
 /** Thrown by loadPdf for a password-protected PDF. */
+/** Same conditions as the @media rules in the styles of this component. */
+const PHONE_LAYOUT = window.matchMedia('(max-width: 768px), (max-height: 500px)');
+const SIDEWAYS = window.matchMedia('(min-width: 560px) and (max-height: 500px) and (orientation: landscape)');
+
 export const ENCRYPTED_PDF = 'OWQ_ENCRYPTED_PDF';
 import {safePdfName} from '../domain/file-name';
 import {NEW_TEXT_SIZE, TEXT_LINE, TEXT_PT} from '../domain/text-item';
@@ -29,9 +33,10 @@ import {
 } from '../features/workspace/annotation-store';
 import {HistoryController} from './controllers/history-controller';
 import {InteractionController} from './controllers/interaction-controller';
+import {MAX_ZOOM, MIN_ZOOM, PinchZoom} from '../features/workspace/pinch-zoom';
 import {runHandoverCheck} from '../features/workspace/handover-workflow';
 import {executeSave, finalizeSave, shareLatestDocument} from '../features/workspace/save-workflow';
-import {isMobileViewport, isNativePlatform} from '../lib/runtime-platform';
+import {isNativePlatform} from '../lib/runtime-platform';
 import {
     validatePkcs12Certificate,
     wipeCertificateConfig
@@ -78,6 +83,8 @@ export class PdfWorkspace extends LitElement {
     @state() styleBarExpanded = false;
     @state() handoverHashInput = '';
     @state() handoverResult: 'idle' | 'success' | 'fail' = 'idle';
+    /** Why the check failed: a wrong code, a broken signer history, or the check itself. */
+    @state() private handoverFailMsg = '';
     @state() detectedRefId = '';
     @state() signaturesChain: SignaturePayload[] = [];
     @state() previousHashManuallyVerified = true;
@@ -90,6 +97,9 @@ export class PdfWorkspace extends LitElement {
     private lastSavedBytes: Uint8Array | null = null;
     @state() outputFilename = '';
     @state() showStampLibraryModal = false;
+    /** The stamp whose × was tapped once: the next tap deletes it. */
+    @state() stampToDelete: string | null = null;
+    private stampDeleteTimer: number | null = null;
     @state() stampPresets: Array<{ id: string; name: string; dataURL: string }> = [];
     @state() showCertificateModal = false;
     @state() certificatePassword = '';
@@ -146,7 +156,15 @@ export class PdfWorkspace extends LitElement {
 
     // Phones start without the sidebar (it took a fifth of the screen, bug O3); desktop starts
     // with thumbnails. Once the user chooses, that choice is remembered on any screen.
-    @state() activeSidebar: 'thumbnails' | 'annotations' | null = preferences.getActiveSidebar(isMobileViewport() ? null : 'thumbnails');
+    /** Small screen, upright or on its side: the phone layout of the styles below. */
+    @state() private phoneLayout = PHONE_LAYOUT.matches;
+    /** A phone on its side: tools in a side rail, everything else in one top bar. */
+    @state() private sideways = SIDEWAYS.matches;
+    /** Phones: the list of items opens as a sheet over the page. */
+    @state() private showItemsSheet = false;
+    /** The page width was chosen by the app, not by the user, so turning the phone may change it. */
+    private userZoomed = false;
+    @state() activeSidebar: 'thumbnails' | 'annotations' | null = preferences.getActiveSidebar(this.phoneLayout ? null : 'thumbnails');
     @state() thumbnailURLs: Array<string | null> = [];
     @state() thumbPanelScrollTop = 0;
     @state() thumbPanelClientHeight = 0;
@@ -171,7 +189,7 @@ export class PdfWorkspace extends LitElement {
 
     private get isAnyModalOpen(): boolean {
         return this.showProofModal || this.showHandoverModal
-            || this.showStampLibraryModal || this.showCertificateModal || this.customPrompt.show;
+            || this.showStampLibraryModal || this.showCertificateModal || this.customPrompt.show || this.showItemsSheet;
     }
 
     annotationsChanged(next: Annotation[]) {
@@ -195,7 +213,8 @@ export class PdfWorkspace extends LitElement {
     public closeOpenDialog(): boolean {
         if (this.customPrompt.show) this.closeCustomPrompt();
         else if (this.showCertificateModal) this.closeCertificateModal();
-        else if (this.showStampLibraryModal) this.showStampLibraryModal = false;
+        else if (this.showStampLibraryModal) this.closeStampLibrary();
+        else if (this.showItemsSheet) this.showItemsSheet = false;
         else if (this.showProofModal) this.showProofModal = false;
         else if (this.showHandoverModal) this.closeHandoverModal(true);
         else return false;
@@ -207,7 +226,8 @@ export class PdfWorkspace extends LitElement {
     private closeAllDialogs() {
         if (this.showCertificateModal) this.closeCertificateModal();
         if (this.customPrompt.show) this.closeCustomPrompt();
-        this.showStampLibraryModal = false;
+        this.closeStampLibrary();
+        this.showItemsSheet = false;
         this.showProofModal = false;
         this.showHandoverModal = false;
         this.handoverResult = 'idle';
@@ -380,20 +400,6 @@ export class PdfWorkspace extends LitElement {
             display: inline;
         }
 
-        .verified-badge {
-            display: inline-flex;
-            align-items: center;
-        }
-
-        .verified-badge-highlight {
-            background: var(--success);
-            color: var(--bg-surface);
-            padding: 2px 8px;
-            border-radius: 10px;
-            font-size: 0.7rem;
-            margin-left: 8px;
-        }
-
         .icon-only-btn {
             border: none;
             padding: 8px;
@@ -464,7 +470,7 @@ export class PdfWorkspace extends LitElement {
         }
 
         .toggle-label {
-            font-size: 0.65rem;
+            font-size: 0.75rem;
             font-weight: 700;
             line-height: 1.1;
             white-space: nowrap;
@@ -493,19 +499,17 @@ export class PdfWorkspace extends LitElement {
             gap: 8px;
         }
 
-        /* The tools scroll; the Finish button next to them never does. */
+        /* An even grid: four tools, or rows of five when there are more. */
         .bottom-tools {
-            display: flex;
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 4px 2px;
             flex: 1;
             min-width: 0;
-            justify-content: flex-start;
-            overflow-x: auto;
-            scrollbar-width: none;
-            -webkit-overflow-scrolling: touch;
         }
 
-        .bottom-tools::-webkit-scrollbar {
-            display: none;
+        .bottom-tools.five {
+            grid-template-columns: repeat(5, minmax(0, 1fr));
         }
 
         .btn-finish {
@@ -519,22 +523,12 @@ export class PdfWorkspace extends LitElement {
             height: 18px;
         }
 
-        .btn-finish.finish-bottom {
+        /* Phones: Finish at the end of the top bar, so the tools have the whole bottom bar. */
+        .finish-phone {
+            display: none;
             flex: none;
-            min-height: 48px;
-            padding: 10px 14px;
-            border-radius: var(--radius-md);
-            font-size: 1rem;
-        }
-
-        @media (max-width: 380px) {
-            /* Small phones: room for four labelled tools next to a long "Terminer". */
-            .btn-finish.finish-bottom {
-                padding: 10px;
-            }
-            .toolbar-bottom {
-                gap: 4px;
-            }
+            padding: 8px 14px;
+            margin-inline-start: auto;
         }
 
         /* Saved sheet */
@@ -629,7 +623,7 @@ export class PdfWorkspace extends LitElement {
             overflow-wrap: anywhere;
         }
 
-        @media (max-width: 768px) {
+        @media (max-width: 768px), (max-height: 500px) {
             .toolbar-bottom {
                 display: flex;
                 /* Last in the column, so it sits on the bottom edge under the thumb.
@@ -637,17 +631,12 @@ export class PdfWorkspace extends LitElement {
                 order: 1;
             }
 
-            /* On phones Finish lives in the bottom bar, under the thumb. */
-            .finish-top {
-                display: none;
+            .finish-phone {
+                display: inline-flex;
             }
 
             .toolbar-top .primary-tools {
                 display: none;
-            }
-
-            .viewport {
-                padding-bottom: calc(100px + max(env(safe-area-inset-bottom), 12px)); /* Space for bottom bar + system nav area */
             }
 
             .brand .brand-title {
@@ -666,7 +655,8 @@ export class PdfWorkspace extends LitElement {
                 grid-column: 1;
                 grid-row: 1;
                 min-height: 0;
-                padding: 0 0 0 8px;
+                padding: 0;
+                padding-inline-start: 8px;
                 box-shadow: none;
                 background: var(--bg-muted); /* same as the tool row next to it */
             }
@@ -698,21 +688,92 @@ export class PdfWorkspace extends LitElement {
                 padding: 2px 8px;
             }
 
-            /* More tools: a second row of tools instead of a strip that scrolls sideways,
-               so no tool is ever out of sight. */
-            .bottom-tools.wrap {
-                flex-wrap: wrap;
-                overflow-x: visible;
-                row-gap: 2px;
-            }
-
             .btn-tool.active {
                 color: var(--primary) !important;
             }
 
-            /* With two rows of tools, Finish stays on the bottom edge, under the thumb. */
-            .btn-finish.finish-bottom {
-                align-self: flex-end;
+            .toolbar-row.secondary-tools {
+                overflow: visible;
+            }
+
+            .toolbar-row.secondary-tools::after {
+                display: none;
+            }
+        }
+
+        /* Very small phones: five tools next to each other, the longest name is "Certificate". */
+        @media (max-width: 340px) {
+            :host([dir="ltr"]) .bottom-tools.five .btn-tool span {
+                font-size: 0.6875rem;
+                letter-spacing: -0.02em;
+            }
+        }
+
+        /* A phone on its side: the tools stand in a rail, and one top bar holds the rest,
+           so the page gets nearly the full height of the screen. */
+        @media (min-width: 560px) and (max-height: 500px) and (orientation: landscape) {
+            :host {
+                grid-template-columns: auto auto minmax(0, 1fr);
+                grid-template-rows: auto minmax(0, 1fr);
+            }
+
+            .toolbar-bottom {
+                grid-column: 1;
+                grid-row: 1 / -1;
+                padding: 4px;
+                border-top: none;
+                border-inline-end: 1px solid var(--border);
+                box-shadow: none;
+                align-items: stretch;
+            }
+
+            .bottom-tools,
+            .bottom-tools.five {
+                grid-template-columns: none;
+                grid-template-rows: repeat(4, minmax(0, 1fr));
+                grid-auto-flow: column;
+                grid-auto-columns: 76px;
+            }
+
+            .bottom-tools.five {
+                grid-template-rows: repeat(5, minmax(0, 1fr));
+            }
+
+            header {
+                grid-column: 2;
+            }
+
+            .toolbar-top {
+                grid-column: 3;
+            }
+
+            .toolbar-row {
+                padding-block: 4px;
+            }
+
+            .workspace-area {
+                grid-column: 2 / -1;
+            }
+
+            .viewport {
+                padding: 8px;
+            }
+
+            /* Only these controls may scroll on a very narrow screen; Finish always stays. */
+            .toolbar-row .workspace-top-controls {
+                flex: 0 1 auto;
+                min-width: 0;
+                overflow-x: auto;
+                scrollbar-width: none;
+                margin: 0;
+                padding: 0;
+                border: none;
+                background: transparent;
+                box-shadow: none;
+            }
+
+            .workspace-top-controls .btn {
+                flex: none;
             }
         }
 
@@ -720,11 +781,12 @@ export class PdfWorkspace extends LitElement {
             flex-direction: column;
             gap: 4px;
             /* Four tools and Finish must fit a 360 px phone in every language (step 5). */
-            padding: 6px 4px !important;
+            padding: 6px 1px !important;
             border: none !important;
             background: transparent !important;
             color: var(--text-sub) !important;
-            min-width: 56px;
+            min-width: 0;
+            justify-content: flex-start;
             transition: var(--transition-fast);
             border-radius: var(--radius-sm);
         }
@@ -735,12 +797,16 @@ export class PdfWorkspace extends LitElement {
         }
 
         .btn-tool span {
-            font-size: 0.65rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.02em;
+            font-size: 0.75rem;
+            font-weight: 600;
             text-align: center;
-            line-height: 1.2;
+            line-height: 1.15;
+            white-space: normal;
+        }
+
+        /* Arabic letters are smaller at the same size. */
+        :host([dir="rtl"]) .btn-tool span {
+            font-size: 0.875rem;
         }
 
         .btn-tool:active {
@@ -806,7 +872,7 @@ export class PdfWorkspace extends LitElement {
             z-index: 50;
         }
 
-        @media (max-width: 768px) {
+        @media (max-width: 768px), (max-height: 500px) {
             .thumb-panel {
                 width: 64px;
                 padding: 8px 4px;
@@ -825,13 +891,6 @@ export class PdfWorkspace extends LitElement {
             .annotations-panel {
                 width: min(210px, 44vw);
                 padding: 10px;
-            }
-        }
-
-        @media (max-width: 768px) {
-            .annotations-panel {
-                width: min(170px, 46vw);
-                padding: 8px;
             }
         }
 
@@ -905,6 +964,18 @@ export class PdfWorkspace extends LitElement {
             border: 1px solid var(--workspace-thumb-dot-border);
         }
 
+        .items-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+
+        .items-head .modal-title {
+            margin: 0;
+        }
+
         .annotations-title {
             color: var(--text-main);
             margin: 0 0 12px 0;
@@ -926,14 +997,17 @@ export class PdfWorkspace extends LitElement {
         }
 
         .annotation-row {
-            background: var(--bg-muted);
-            padding: 8px;
-            border-radius: 6px;
+            background: var(--bg-surface);
+            padding: 8px 12px;
+            min-height: 48px;
+            box-sizing: border-box;
+            border-radius: var(--radius-md);
             cursor: pointer;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            font-size: 0.8rem;
+            gap: 8px;
+            font-size: 0.95rem;
             color: var(--text-main);
             border: 1px solid var(--border);
         }
@@ -975,9 +1049,9 @@ export class PdfWorkspace extends LitElement {
         .annotation-page-pill {
             background: var(--bg-surface);
             color: var(--text-main);
-            padding: 2px 6px;
-            border-radius: 10px;
-            font-size: 0.6rem;
+            padding: 2px 10px;
+            border-radius: 999px;
+            font-size: 0.75rem;
             border: 1px solid var(--border);
         }
 
@@ -1040,7 +1114,7 @@ export class PdfWorkspace extends LitElement {
         }
 
         /* Phones: a compact bar that fits the screen (it was wider than the screen, bug O3). */
-        @media (max-width: 768px) {
+        @media (max-width: 768px), (max-height: 500px) {
             .viewport {
                 padding: 12px;
             }
@@ -1124,41 +1198,25 @@ export class PdfWorkspace extends LitElement {
             opacity: 0.92;
         }
 
-        /* "hidden" must win over the display rules below: the × and the resize handle
-           belong to the selected item only (they showed on every item, covering text). */
-        .delete-btn[hidden],
+        /* "hidden" must win over the display rules below: the resize handle belongs to the
+           selected item only. */
         .resize-handle[hidden] {
             display: none !important;
         }
 
         .delete-btn {
-            position: absolute;
-            top: -14px;
-            right: -14px;
-            width: 32px;
-            height: 32px;
-            border-radius: 50%;
+            width: 44px;
+            height: 44px;
+            flex: none;
+            border-radius: 6px;
             background: var(--bg-surface);
-            color: var(--danger);
-            border: 1px solid var(--border);
-            display: flex;
-            align-items: center;
-            justify-content: center;
+            color: #dc2626;
+            border: none;
             cursor: pointer;
-            box-shadow: var(--shadow-raised);
-            z-index: 110;
+            font-family: inherit;
             font-weight: bold;
-            font-size: 20px;
-        }
-
-        /* Collision aware positioning */
-
-        .page-container[data-near-top] .delete-btn {
-            top: 2px;
-        }
-
-        .page-container[data-near-right] .delete-btn {
-            right: 2px;
+            font-size: 22px;
+            line-height: 1;
         }
 
         .style-popup {
@@ -1175,9 +1233,10 @@ export class PdfWorkspace extends LitElement {
             flex-wrap: wrap;
             background: var(--workspace-style-popup-bg);
             border-radius: 8px;
-            padding: 6px;
+            /* Tight enough for a date's six controls in one row at 360 px. */
+            padding: 4px;
             display: flex;
-            gap: 8px;
+            gap: 2px;
             z-index: 200;
             box-shadow: var(--shadow-floating);
         }
@@ -1186,10 +1245,22 @@ export class PdfWorkspace extends LitElement {
             background: transparent;
             border: 1px solid var(--workspace-style-tool-border);
             color: var(--workspace-style-tool-text);
-            width: 34px;
-            height: 34px;
-            border-radius: 4px;
+            width: 40px;
+            height: 44px;
+            border-radius: 6px;
+            font-family: inherit;
             cursor: pointer;
+        }
+
+        .style-tool-words {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            width: auto;
+            padding: 0 12px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            white-space: nowrap;
         }
 
         .style-tool-btn.is-active {
@@ -1204,32 +1275,43 @@ export class PdfWorkspace extends LitElement {
             background: transparent;
             border: 1px solid var(--workspace-style-tool-border);
             color: var(--workspace-style-tool-text);
-            height: 34px;
-            border-radius: 4px;
+            height: 44px;
+            max-width: 108px;
+            border-radius: 6px;
+            font-family: inherit;
             cursor: pointer;
         }
 
         .style-tool-color {
             background: transparent;
             border: 1px solid var(--workspace-style-tool-border);
-            height: 34px;
-            width: 34px;
-            border-radius: 4px;
+            height: 44px;
+            width: 44px;
+            border-radius: 6px;
             cursor: pointer;
             padding: 0;
         }
 
         .resize-handle {
             position: absolute;
-            bottom: -8px;
-            inset-inline-end: -8px;
-            width: 16px;
-            height: 16px;
+            box-sizing: border-box;
+            bottom: -11px;
+            inset-inline-end: -11px;
+            width: 20px;
+            height: 20px;
             background: var(--primary);
             border: 3px solid var(--bg-surface);
             border-radius: 50%;
             cursor: nwse-resize;
             box-shadow: var(--shadow-raised);
+        }
+
+        /* A small dot to see, a 44 px area to touch. It grows away from the item, so that a
+           small item can still be picked up. */
+        .resize-handle::after {
+            content: '';
+            position: absolute;
+            inset: -3px -27px -27px -3px;
         }
 
         .draggable-stamp {
@@ -1240,72 +1322,114 @@ export class PdfWorkspace extends LitElement {
 
         .prompt-input {
             margin-bottom: 20px;
-            font-size: 1rem;
-            /* .input-field lives in style.css, which does not reach inside this component. */
-            width: 100%;
-            box-sizing: border-box;
-            padding: 12px 14px;
-            border: 1px solid var(--border-input, #958a78);
-            border-radius: var(--radius-md, 10px);
+        }
+
+        .code-field {
+            margin-bottom: 12px;
+            text-align: center;
+            font-size: 1.4rem;
+            font-weight: 600;
+            letter-spacing: 0.3em;
+        }
+
+        .code-matched {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 600;
+        }
+
+        .code-hint {
+            margin: 12px 0 0;
+            font-size: 0.85rem;
         }
 
         .stamp-presets {
             display: flex;
-            gap: 10px;
+            gap: 14px;
             flex-wrap: wrap;
-            margin: 10px 0 14px 0;
+            margin: 14px 0;
         }
 
-        .stamp-library-close-actions {
+        .stamp-library-btn {
+            width: 100%;
             margin-top: 10px;
         }
 
         .stamp-preset {
             position: relative;
-            width: 84px;
-            height: 56px;
+            width: 96px;
+            min-height: 84px;
             border: 1px solid var(--border);
-            border-radius: 6px;
+            border-radius: var(--radius-md);
             background: var(--bg-surface);
             cursor: pointer;
-            overflow: hidden;
-            padding: 0;
+            padding: 8px 6px 6px;
+            box-sizing: border-box;
+            text-align: center;
+        }
+
+        .stamp-preset.asking {
+            border-color: #dc2626;
+            background: var(--danger-bg);
         }
 
         .stamp-preset img {
             width: 100%;
-            height: 100%;
+            height: 50px;
+            display: block;
             object-fit: contain;
             pointer-events: none;
         }
 
+        .stamp-preset-name,
+        .stamp-preset-ask {
+            display: block;
+            margin-top: 4px;
+            font-size: 0.75rem;
+            line-height: 1.2;
+        }
+
         .stamp-preset-name {
-            position: absolute;
-            inset-inline: 0;
-            bottom: 0;
-            font-size: 0.6rem;
-            text-align: center;
-            background: color-mix(in srgb, var(--bg-surface), transparent 15%);
             color: var(--text-main);
-            padding: 1px 0;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
 
+        .stamp-preset-ask {
+            padding: 4px;
+            border-radius: 6px;
+            background: #dc2626;
+            color: #fff;
+            font-weight: 700;
+        }
+
+        /* A small × to see, a 44 px area to touch. */
         .stamp-preset-delete {
             position: absolute;
-            top: 2px;
-            inset-inline-end: 2px;
-            width: 18px;
-            height: 18px;
+            top: -12px;
+            inset-inline-end: -12px;
+            width: 44px;
+            height: 44px;
+            display: grid;
+            place-items: center;
             border: none;
-            border-radius: 50%;
-            background: color-mix(in srgb, var(--danger), transparent 15%);
-            color: var(--bg-surface);
+            background: transparent;
             cursor: pointer;
-            line-height: 1;
-            font-size: 11px;
+        }
+
+        .stamp-preset-delete i {
+            display: grid;
+            place-items: center;
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            border: 1px solid #f5c2c2;
+            background: var(--bg-surface);
+            color: #dc2626;
+            font-style: normal;
+            font-weight: 700;
         }
 
         /* RTL for style popup */
@@ -1342,12 +1466,6 @@ export class PdfWorkspace extends LitElement {
             inset: -12px -8px;
         }
 
-        /* Room for the delete button, so it never covers text (in Arabic it hid the day).
-           Physical right, in every language: the button sits on the right corner. */
-        .draggable.selected .text-content {
-            padding-right: 22px;
-        }
-
         .toolbar-row {
             position: relative;
         }
@@ -1369,9 +1487,10 @@ export class PdfWorkspace extends LitElement {
             border-color: var(--primary) !important;
         }
 
-        /* Toolbar scroll indicator gradient */
+        /* Toolbar scroll indicator gradient. Not on the row of Finish: it does not scroll, and the
+           fade washed out the edge of the button. */
 
-        .toolbar-row::after {
+        .toolbar-row:not(.secondary-tools)::after {
             content: '';
             position: absolute;
             right: 0;
@@ -1391,18 +1510,31 @@ export class PdfWorkspace extends LitElement {
         this.requestUpdate();
     };
 
+    /** The phone was turned: new layout, and the page fits the new width (unless the user zoomed). */
+    private onLayoutChange = async () => {
+        this.phoneLayout = PHONE_LAYOUT.matches;
+        this.sideways = SIDEWAYS.matches;
+        if (this.userZoomed || this.totalPages === 0) return;
+        await this.updateComplete;
+        await this.fitPageToWidth();
+        await this.renderPage();
+    };
+
     connectedCallback() {
         super.connectedCallback();
         void this.loadStampPresets();
         if (this.activeSidebar === 'annotations' && this.annotations.length === 0) {
-            this.activeSidebar = 'thumbnails';
+            this.activeSidebar = this.phoneLayout ? null : 'thumbnails';
             this.persistActiveSidebar();
         }
+        PHONE_LAYOUT.addEventListener('change', this.onLayoutChange);
+        SIDEWAYS.addEventListener('change', this.onLayoutChange);
         const dir = i18n.lang === 'ar' ? 'rtl' : 'ltr';
         this.dir = dir;
         this.setAttribute('dir', dir);
         window.addEventListener('lang-changed', this.onLangChanged);
         window.addEventListener('mousemove', this.handleGlobalMove);
+        this.addEventListener('touchstart', this.startPinch, {capture: true, passive: false});
         window.addEventListener('touchmove', this.handleGlobalMove as any, {passive: false});
         window.addEventListener('mouseup', this.stopInteraction);
         window.addEventListener('touchend', this.stopInteraction);
@@ -1417,8 +1549,11 @@ export class PdfWorkspace extends LitElement {
         this._renderController?.abort();
         this._renderController = null;
         this.resetThumbnailState();
+        PHONE_LAYOUT.removeEventListener('change', this.onLayoutChange);
+        SIDEWAYS.removeEventListener('change', this.onLayoutChange);
         window.removeEventListener('lang-changed', this.onLangChanged);
         window.removeEventListener('mousemove', this.handleGlobalMove);
+        this.removeEventListener('touchstart', this.startPinch, {capture: true});
         window.removeEventListener('touchmove', this.handleGlobalMove as any);
         window.removeEventListener('mouseup', this.stopInteraction);
         window.removeEventListener('touchend', this.stopInteraction);
@@ -1552,7 +1687,7 @@ export class PdfWorkspace extends LitElement {
         // is on the workspace surface, not an interactive control. Hijacking Tab
         // while a button/link is focused broke normal toolbar/keyboard navigation.
         if (e.key === 'Tab') {
-            if (focusedTag === 'BUTTON' || focusedTag === 'A') return;
+            if (focusedTag === 'BUTTON' || focusedTag === 'A' || focused?.getAttribute?.('role') === 'button') return;
             const pageAnns = this.annotations.filter(a => a.page === this.currentPage - 1);
             if (pageAnns.length > 0) {
                 e.preventDefault();
@@ -1690,6 +1825,7 @@ export class PdfWorkspace extends LitElement {
             this.detectedRefId = '';
         }
         this.currentPage = 1;
+        this.userZoomed = false;
         this.scale = 1.0; // phones: fitted to the screen width once the page area is laid out
         this.annotations = [];
         this.selectedIds = [];
@@ -1743,6 +1879,7 @@ export class PdfWorkspace extends LitElement {
             this.handoverResult = 'fail';
             this.isVerified = false;
             this.validationMsg = i18n.t('handoverCheckError');
+            this.handoverFailMsg = this.validationMsg;
             this.toast(i18n.t('handoverCheckError'));
             return;
         } finally {
@@ -1758,11 +1895,11 @@ export class PdfWorkspace extends LitElement {
                 ? i18n.t('handoverChainFailMsg')
                 : i18n.t('handoverMismatchMsg');
         this.validationMsg = validationBase.replace('{ref}', this.detectedRefId);
+        this.handoverFailMsg = result.validationMessageKey === 'handoverMismatchMsg' ? i18n.t('statusMismatch') : this.validationMsg;
 
         if (result.shouldAutoClose) {
             setTimeout(() => {
                 this.closeHandoverModal(false);
-                this.toast(i18n.t('integrityVerified'));
             }, 1500);
         }
     }
@@ -1770,13 +1907,19 @@ export class PdfWorkspace extends LitElement {
     // Phones: open the page at the width of the page area, so it is not cut off at the sides
     // (bug O3; in Arabic the left part could not even be scrolled to). Never above 100 %.
     private async fitPageToWidth() {
-        if (!isMobileViewport() || this.totalPages === 0) return;
+        if (this.totalPages === 0) return;
+        if (!this.phoneLayout) {
+            this.scale = 1;
+            this.minZoom = MIN_ZOOM;
+            return;
+        }
         const area = this.shadowRoot?.querySelector('.viewport') as HTMLElement | null;
         if (!area) return;
         const {width} = await pdfEngine.getPageSize(this.currentPage);
         const style = getComputedStyle(area);
         const available = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
         if (available > 0 && width > 0) this.scale = Math.min(1, available / (width * 1.5));
+        this.minZoom = Math.min(MIN_ZOOM, this.scale);
     }
 
     // Keep the annotation style toolbar inside the page area: it was wider than a phone's
@@ -2200,9 +2343,33 @@ export class PdfWorkspace extends LitElement {
     }
 
     zoom(factor: number) {
-        this.scale = Math.max(0.5, Math.min(3.0, this.scale + factor));
+        this.userZoomed = true;
+        this.scale = Math.max(this.minZoom, Math.min(MAX_ZOOM, this.scale + factor));
         void this.renderPage();
     }
+
+    /** The fitted page of a phone can be smaller than MIN_ZOOM: zooming out goes back to it. */
+    minZoom = MIN_ZOOM;
+
+    private pinch = new PinchZoom(this);
+
+    applyZoom(scale: number) {
+        this.userZoomed = true;
+        // The old drawing takes the new size at once, so the page does not jump while the sharp
+        // one is made.
+        const grow = scale / this.scale;
+        this.canvas.style.width = `${this.canvas.offsetWidth * grow}px`;
+        this.canvas.style.height = `${this.canvas.offsetHeight * grow}px`;
+        this.scale = scale;
+        void this.renderPage();
+    }
+
+    private startPinch = (e: TouchEvent) => {
+        if (e.touches.length !== 2 || !this.viewport || !e.composedPath().includes(this.viewport)) return;
+        if (!this.pinch.begin(e)) return;
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation(); // the second finger must not pick up an item or clear the selection
+    };
 
     applyToAllPages(id: string) {
         if (this.isAnnotationLocked(id)) return;
@@ -2414,6 +2581,10 @@ export class PdfWorkspace extends LitElement {
                 this.touchTimer = null;
             }
         }
+        if ('touches' in e && this.pinch.move(e)) {
+            if (e.cancelable) e.preventDefault();
+            return;
+        }
         this.interactionManager.handleGlobalMove(e);
     };
 
@@ -2423,6 +2594,7 @@ export class PdfWorkspace extends LitElement {
             this.touchTimer = null;
         }
         this.touchDragStart = null;
+        this.pinch.end();
         this.interactionManager.stopInteraction();
     };
 
@@ -2754,6 +2926,30 @@ export class PdfWorkspace extends LitElement {
         }
     }
 
+    private clearStampToDelete() {
+        if (this.stampDeleteTimer !== null) clearTimeout(this.stampDeleteTimer);
+        this.stampDeleteTimer = null;
+        this.stampToDelete = null;
+    }
+
+    private closeStampLibrary() {
+        this.clearStampToDelete();
+        this.showStampLibraryModal = false;
+    }
+
+    /** Two taps, as for saved signatures: the first one only asks. */
+    private async requestDeleteStamp(id: string) {
+        if (this.stampToDelete === id) {
+            this.clearStampToDelete();
+            await this.deleteStampPreset(id);
+            return;
+        }
+        HapticService.selection();
+        this.clearStampToDelete();
+        this.stampToDelete = id;
+        this.stampDeleteTimer = window.setTimeout(() => this.clearStampToDelete(), 3000);
+    }
+
     private async deleteStampPreset(id: string) {
         await this.updateStampPresets((stored) => stored.filter((p) => p.id !== id));
     }
@@ -2910,6 +3106,20 @@ export class PdfWorkspace extends LitElement {
         };
     }
 
+    /** In the bar of the selected item, so it never covers the item itself. */
+    private renderDeleteButton(ann: Annotation) {
+        const remove = (e: Event) => {
+            e.preventDefault(); // a touch must not also send a click to what is under the button
+            e.stopPropagation();
+            this.deleteAnnotation(ann.id);
+        };
+        return html`
+            <button data-testid="btn-delete-ann" class="delete-btn" aria-label="${i18n.t('delete')}"
+                    @mousedown=${remove} @touchstart=${remove}
+                    @click=${remove}>×</button>
+        `;
+    }
+
     private renderHandoverModal() {
         if (!this.showHandoverModal) return '';
         return html`
@@ -2920,37 +3130,35 @@ export class PdfWorkspace extends LitElement {
                 <h3 id="handover-title" class="modal-title">${i18n.t('previousSigDetected')}</h3>
                 <p class="modal-copy">
                     ${i18n.t('verifyPreviousSigPrompt')}</p>
-                <div class="alert-box alert-warning"><strong>${i18n.t('internalRefLabel')}:</strong>
-                    ${this.detectedRefId}
-                </div>
-                <input type="text" class="input-field modal-input-spaced"
+                <input type="text" class="input-field code-field"
                        data-testid="input-handover-hash"
+                       inputmode="numeric" autocomplete="off" dir="ltr"
                        aria-label="${i18n.t('handoverCodePlaceholder')}"
                        autofocus
                        .value="${this.handoverHashInput}" @input="${(e: any) => {
                            this.handoverHashInput = e.target.value;
                            this.handoverResult = 'idle';
-                       }}" placeholder="${i18n.t('handoverCodePlaceholder')}">
+                       }}" @keydown=${(e: KeyboardEvent) => {
+                           if (e.key === 'Enter') void this.checkHandover();
+                       }} placeholder="••••••">
                 ${this.handoverResult === 'success' ? html`
-                    <div class="alert-box alert-success" data-testid="handover-success"
-                         .innerHTML=${i18n.t('statusVerified')}></div>` : ''}
+                    <div class="alert-box alert-success code-matched" data-testid="handover-success" role="status">
+                        ${ICONS.check} ${i18n.t('statusVerified')}</div>` : ''}
                 ${this.handoverResult === 'fail' ? html`
-                    <div class="alert-box alert-error" data-testid="handover-fail"
-                         .innerHTML=${i18n.t('statusMismatch')}></div>` : ''}
-                <p class="modal-warning-copy">
-                    ${i18n.t('handoverSkipRisk')}
-                </p>
+                    <div class="alert-box alert-error" data-testid="handover-fail" role="alert">
+                        ${this.handoverFailMsg}</div>` : ''}
                 <div class="modal-actions">
-                    <button class="btn btn-primary btn-block" data-testid="btn-verify-handover"
+                    <button class="btn modal-btn-flex" data-testid="btn-skip-handover"
+                            @click=${() => this.closeHandoverModal(true)}>
+                        ${i18n.t('btnSkip')}
+                    </button>
+                    <button class="btn btn-primary modal-btn-flex" data-testid="btn-verify-handover"
                             ?disabled=${this.handoverChecking}
                             @click=${this.checkHandover}>
                         ${this.handoverChecking ? i18n.t('verifyingBtn') : i18n.t('verifyBtn')}
                     </button>
-                    <button class="btn btn-block" data-testid="btn-skip-handover"
-                            @click=${() => this.closeHandoverModal(true)}>
-                        ${i18n.t('btnSkip')}
-                    </button>
                 </div>
+                <p class="modal-copy code-hint">${i18n.t('handoverSkipRisk')}</p>
             </owq-modal>
         `;
     }
@@ -3084,50 +3292,63 @@ export class PdfWorkspace extends LitElement {
             <owq-modal .open=${this.showStampLibraryModal}
                        data-testid="stamp-library-modal"
                        ariaLabelledby="stamp-library-title"
-                       @modal-close=${() => this.showStampLibraryModal = false}>
+                       @modal-close=${() => this.closeStampLibrary()}>
+                <!-- While a stamp asks "Tap again to delete", a tap anywhere else only cancels. -->
+                <div @click=${() => this.clearStampToDelete()}>
                 <h3 id="stamp-library-title" class="modal-title">${i18n.t('stampLibraryTitle')}</h3>
                 <p class="modal-copy">${i18n.t('stampLibraryHelp')}</p>
-                <button class="btn btn-primary" data-testid="btn-stamp-upload" @click=${this.openStampPicker}>
-                    ${i18n.t('uploadStamp')}
-                </button>
-                <div class="modal-actions stamp-library-close-actions">
-                    <button class="btn modal-btn-flex" data-testid="btn-close-stamp-library"
-                            @click=${() => this.showStampLibraryModal = false}>
-                        ${i18n.t('close')}
-                    </button>
-                </div>
                 <div class="stamp-presets" data-testid="stamp-presets-list">
                     ${this.stampPresets.length === 0 ? html`
                         <p class="modal-copy">${i18n.t('noStampPresets')}</p>
                     ` : this.stampPresets.map((preset) => html`
-                        <div class="stamp-preset" role="button" tabindex="0"
+                        <div class="stamp-preset ${this.stampToDelete === preset.id ? 'asking' : ''}" role="button" tabindex="0"
                              data-testid="stamp-preset-${preset.id}"
                              title=${preset.name}
-                             @click=${() => this.addStampFromPreset(preset)}
+                             @click=${(e: Event) => {
+                                 if (this.stampToDelete === preset.id) {
+                                     e.stopPropagation();
+                                     void this.requestDeleteStamp(preset.id);
+                                 } else if (!this.stampToDelete) this.addStampFromPreset(preset);
+                             }}
                              @keydown=${(e: KeyboardEvent) => {
                                  if (e.key === 'Enter' || e.key === ' ') {
                                      e.preventDefault();
-                                     this.addStampFromPreset(preset);
+                                     (e.currentTarget as HTMLElement).click();
                                  }
                              }}>
                             <img src=${preset.dataURL} alt=${preset.name}/>
-                            <span class="stamp-preset-name">${preset.name}</span>
+                            ${this.stampToDelete === preset.id
+                                ? html`<span class="stamp-preset-ask" role="status">${i18n.t('confirmDeletePreset')}</span>`
+                                : html`<span class="stamp-preset-name">${preset.name}</span>`}
                             <button class="stamp-preset-delete"
                                     data-testid="btn-delete-stamp-preset-${preset.id}"
-                                    aria-label=${i18n.t('deleteStampPreset')}
+                                    aria-label=${this.stampToDelete === preset.id ? i18n.t('confirmDeletePreset') : i18n.t('deleteStampPreset')}
+                                    @keydown=${(e: KeyboardEvent) => e.stopPropagation()}
                                     @click=${async (e: Event) => {
                                         e.stopPropagation();
-                                        await this.deleteStampPreset(preset.id);
-                                    }}>×
+                                        await this.requestDeleteStamp(preset.id);
+                                    }}><i aria-hidden="true">×</i>
                             </button>
                         </div>
                     `)}
+                </div>
+                <button class="btn btn-primary stamp-library-btn" data-testid="btn-stamp-upload" @click=${this.openStampPicker}>
+                    ${i18n.t('uploadStamp')}
+                </button>
+                <button class="btn stamp-library-btn" data-testid="btn-close-stamp-library"
+                        @click=${() => this.closeStampLibrary()}>
+                    ${i18n.t('close')}
+                </button>
                 </div>
             </owq-modal>
         `;
     }
 
     private toggleSidebar(target: 'thumbnails' | 'annotations') {
+        if (target === 'annotations' && this.phoneLayout) {
+            this.showItemsSheet = true;
+            return;
+        }
         this.activeSidebar = this.activeSidebar === target ? null : target;
         this.persistActiveSidebar();
         if (target === 'thumbnails' && this.activeSidebar === 'thumbnails' && this.totalPages > 0) {
@@ -3135,19 +3356,56 @@ export class PdfWorkspace extends LitElement {
         }
     }
 
+    /** What a screen reader says for an item: its own words, or what kind of item it is. */
+    private itemLabel(ann: Annotation): string {
+        return (ann.type === 'date' || ann.type === 'identity') && ann.data ? ann.data : this.itemName(ann.type);
+    }
+
+    private itemName(type: AnnotationType): string {
+        if (type === 'signature') return i18n.t('presetBaseSignature');
+        if (type === 'initials') return i18n.t('presetBaseInitials');
+        if (type === 'stamp') return i18n.t('addStamp');
+        return type === 'identity' ? i18n.t('addIdentity') : i18n.t('addText');
+    }
+
+    private renderItemsSheet() {
+        if (!this.showItemsSheet) return '';
+        return html`
+            <owq-modal .open=${true} .sheet=${true}
+                       data-testid="items-sheet"
+                       ariaLabelledby="items-title"
+                       @modal-close=${() => { this.showItemsSheet = false; }}>
+                <div class="items-head">
+                    <h3 id="items-title" class="modal-title">${i18n.t('annotations')}</h3>
+                    <button class="btn" data-testid="btn-close-items" aria-label="${i18n.t('close')}"
+                            @click=${() => { this.showItemsSheet = false; }}>×</button>
+                </div>
+                ${this.annotations.length === 0 ? html`<div class="annotations-empty">${i18n.t('noAnnotations')}</div>` : ''}
+                <div class="annotations-list">${this.annotations.map((ann) => this.renderAnnotationSidebarRow(ann))}</div>
+            </owq-modal>
+        `;
+    }
+
     private renderAnnotationSidebarRow(ann: Annotation) {
         return html`
             <div class="annotation-row ${this.selectedIds.includes(ann.id) ? 'is-selected' : ''}"
+                 role="button" tabindex="0" data-testid="item-row"
+                 @keydown=${(e: KeyboardEvent) => {
+                     if (e.key !== 'Enter' && e.key !== ' ') return;
+                     e.preventDefault();
+                     (e.currentTarget as HTMLElement).click();
+                 }}
                  @click=${() => {
                      if (this.currentPage !== ann.page + 1) this.gotoPage(ann.page + 1);
                      this.selectedIds = [ann.id];
+                     this.showItemsSheet = false;
                  }}>
                 <div class="annotation-row-main">
                     <div class="annotation-row-icon">
-                        ${ann.type === 'signature' ? ICONS.sign : ann.type === 'stamp' ? ICONS.stamp : ICONS.text}
+                        ${ann.type === 'signature' ? ICONS.sign : ann.type === 'initials' ? ICONS.initials : ann.type === 'stamp' ? ICONS.stamp : ICONS.text}
                     </div>
                     <div class="annotation-row-label">
-                        ${ann.type === 'date' || ann.type === 'identity' ? ann.data : (ann.type.charAt(0).toUpperCase() + ann.type.slice(1))}
+                        ${ann.type === 'date' || ann.type === 'identity' ? html`<bdi>${ann.data}</bdi>` : this.itemName(ann.type)}
                     </div>
                 </div>
                 <div class="annotation-row-meta">
@@ -3189,7 +3447,7 @@ export class PdfWorkspace extends LitElement {
             `;
         }
 
-        if (this.activeSidebar === 'annotations') {
+        if (this.activeSidebar === 'annotations' && !this.phoneLayout) {
             return html`
                 <div class="thumb-panel annotations-panel">
                     <h4 class="annotations-title">${i18n.t('annotations')}</h4>
@@ -3234,7 +3492,7 @@ export class PdfWorkspace extends LitElement {
                 <button data-testid="btn-toggle-annotations"
                         class="btn toggle panel-toggle panel-toggle-btn ${this.activeSidebar === 'annotations' ? 'active' : ''}"
                         aria-label="${i18n.t('annotations')}"
-                        aria-pressed="${this.activeSidebar === 'annotations'}"
+                        aria-pressed="${this.phoneLayout ? this.showItemsSheet : this.activeSidebar === 'annotations'}"
                         @click=${() => this.toggleSidebar('annotations')}>
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                         <line x1="8" y1="6" x2="21" y2="6"></line>
@@ -3245,6 +3503,13 @@ export class PdfWorkspace extends LitElement {
                         <line x1="3" y1="18" x2="3.01" y2="18"></line>
                     </svg>
                 </button>
+                ${this.phoneLayout ? html`
+                    <div class="workspace-control-divider"></div>
+                    <button data-testid="m-btn-zoom-out" class="btn panel-toggle-btn"
+                            aria-label="${i18n.t('zoomOut')}" @click=${() => this.zoom(-0.2)}>－</button>
+                    <button data-testid="m-btn-zoom-in" class="btn panel-toggle-btn"
+                            aria-label="${i18n.t('zoomIn')}" @click=${() => this.zoom(0.2)}>＋</button>
+                ` : ''}
             </div>
         `;
     }
@@ -3274,7 +3539,6 @@ export class PdfWorkspace extends LitElement {
 
                     <img src="/icons/icon-192.webp" alt="${i18n.t('appTitle')}" @error=${this.handleImageError}/>
                     <span class="brand-title">${i18n.t('appTitle')}</span>
-                    ${this.isVerified ? html`<span class="badge verified-badge verified-badge-highlight">${i18n.t('verifiedBadge')}</span>` : ''}
                 </div>
                 <select id="select-lang" data-testid="select-lang" class="lang-select"
                         aria-label="${i18n.t('language')}" @change=${this.handleLangChange}>
@@ -3307,7 +3571,7 @@ export class PdfWorkspace extends LitElement {
                         ${!this.isBasicMode ? html`
                         <button data-testid="btn-add-initials" class="btn" aria-label="${i18n.t('addInitials')}"
                                 @click=${this.openInitialsModal}>
-                            ${ICONS.text}<span class="btn-label">${i18n.t('addInitials')}</span>
+                            ${ICONS.initials}<span class="btn-label">${i18n.t('addInitials')}</span>
                         </button>
                         <button data-testid="btn-add-text" class="btn" aria-label="${i18n.t('addText')}"
                                 @click=${this.addTextAnnotation}>
@@ -3321,7 +3585,7 @@ export class PdfWorkspace extends LitElement {
                                 class="btn ${this.certificateReady ? 'toggle active' : ''}"
                                 aria-label="${i18n.t('signWithCertificate')}"
                                 @click=${this.openCertificatePicker}>
-                            ${ICONS.certificate}<span class="btn-label">${i18n.t('signWithCertificate')}</span>
+                            ${ICONS.certificate}<span class="btn-label">${i18n.t('certShort')}</span>
                         </button>
                     ` : ''}
                 </div>
@@ -3337,6 +3601,7 @@ export class PdfWorkspace extends LitElement {
                                 aria-label="${i18n.t('redo')}" @click=${this.redo} ?disabled=${!this.historyManager.canRedo}
                                 title="${i18n.t('redo')}">${ICONS.redo}
                         </button>
+                        ${this.phoneLayout ? '' : html`
                         <div class="toolbar-divider"></div>
                         <button data-testid="btn-zoom-out" class="btn toolbar-btn-compact"
                                 aria-label="${i18n.t('zoomOut')}" title="${i18n.t('zoomOut')}"
@@ -3346,7 +3611,10 @@ export class PdfWorkspace extends LitElement {
                                 aria-label="${i18n.t('zoomIn')}" title="${i18n.t('zoomIn')}"
                                 @click=${() => this.zoom(0.2)}>＋
                         </button>
+                        `}
                     </div>
+                    ${this.sideways ? this.renderWorkspaceTopControls() : ''}
+                    ${finishButton('m-btn-finish', 'finish-phone')}
 
                     <div class="toolbar-group option-toggles">
                         ${!this.isBasicMode ? html`
@@ -3377,7 +3645,7 @@ export class PdfWorkspace extends LitElement {
             </div>
 
             <div class="toolbar-bottom" role="toolbar" aria-label="${i18n.t('ariaToolbar')}">
-                <div class="bottom-tools ${this.isBasicMode ? '' : 'wrap'}">
+                <div class="bottom-tools ${this.isBasicMode && !this.includeAudit ? '' : 'five'}">
                 <button id="m-btn-add-sig" data-testid="m-btn-add-sig" class="btn btn-tool" aria-label="${i18n.t('signMode')}"
                         @click=${this.openSignModal}>
                     ${ICONS.sign} <span>${i18n.t('signMode')}</span>
@@ -3398,7 +3666,7 @@ export class PdfWorkspace extends LitElement {
                 ${!this.isBasicMode ? html`
                     <button data-testid="m-btn-add-initials" class="btn btn-tool" aria-label="${i18n.t('addInitials')}"
                             @click=${this.openInitialsModal}>
-                        ${ICONS.text} <span>${i18n.t('addInitials')}</span>
+                        ${ICONS.initials} <span>${i18n.t('addInitials')}</span>
                     </button>
                     <button data-testid="m-btn-add-text" class="btn btn-tool" aria-label="${i18n.t('addText')}"
                             @click=${this.addTextAnnotation}>
@@ -3412,7 +3680,7 @@ export class PdfWorkspace extends LitElement {
                             class="btn btn-tool ${this.certificateReady ? 'active' : ''}"
                             aria-label="${i18n.t('signWithCertificate')}"
                             @click=${this.openCertificatePicker}>
-                        ${ICONS.certificate} <span>${i18n.t('signWithCertificate')}</span>
+                        ${ICONS.certificate} <span>${i18n.t('certShort')}</span>
                     </button>
                 ` : ''}
                 ${!this.isBasicMode ? html`
@@ -3430,7 +3698,6 @@ export class PdfWorkspace extends LitElement {
                     </button>
                 ` : ''}
                 </div>
-                ${finishButton('m-btn-finish', 'finish-bottom')}
             </div>
 
             <div class="workspace-area">
@@ -3439,7 +3706,7 @@ export class PdfWorkspace extends LitElement {
                 <div class="viewport ${this.interactionManager.isDragging ? 'drag-active' : ''}" @mousedown=${this.onContainerClick} @touchstart=${this.onContainerClick}>
                     ${this.renderCertificateWarning()}
                     ${this.renderHandoverBanner()}
-                    ${this.renderWorkspaceTopControls()}
+                    ${this.sideways ? '' : this.renderWorkspaceTopControls()}
                     <div class="page-container" data-testid="page-container" @mousedown=${this.startMarqueeSelection}>
                         ${this.interactionManager.guideLines.map(guide => guide.axis === 'x' ? html`
                             <div class="guide-line-x" style="${`inset-inline-start: ${guide.pos * 100}%`}"></div>
@@ -3466,22 +3733,10 @@ export class PdfWorkspace extends LitElement {
                                      data-ann-id=${ann.id}
                                      data-locked="${isLocked ? 'true' : 'false'}"
                                      role="group"
-                                     aria-label="${ann.type} ${i18n.t('annotation')}"
+                                     aria-label="${this.itemLabel(ann)}"
                                      style=${styleMap(this.annotationStyle(ann, isText))}
                                      @mousedown=${(e: any) => !isLocked && this.startDrag(e, ann.id)}
                                      @touchstart=${(e: any) => !isLocked && this.startDrag(e, ann.id)}>
-                                    <button data-testid="btn-delete-ann" class="delete-btn"
-                                            aria-label="${i18n.t('delete')}"
-                                            ?hidden=${!(isSelected && !isLocked)}
-                                            @mousedown=${(e: Event) => {
-                                                e.stopPropagation();
-                                                this.deleteAnnotation(ann.id);
-                                            }}
-                                            @touchstart=${(e: Event) => {
-                                                e.stopPropagation();
-                                                this.deleteAnnotation(ann.id);
-                                            }}>×
-                                    </button>
                                     ${isSelected && isText && !isLocked ? html`
                                         <div class="style-popup" data-testid="style-popup" role="toolbar"
                                              aria-label="${i18n.t('styleToolbar')}">
@@ -3559,11 +3814,11 @@ export class PdfWorkspace extends LitElement {
                                             </button>
                                             <button data-testid="btn-apply-all"
                                                     aria-label="${i18n.t('applyAll')}"
-                                                    class="style-tool-btn"
+                                                    class="style-tool-btn style-tool-words"
                                                     @click=${(e: Event) => {
                                                         e.stopPropagation();
                                                         this.applyToAllPages(ann.id);
-                                                    }}>📄
+                                                    }}>${ICONS.pages} <span>${i18n.t('allPages')}</span>
                                             </button>
                                             ` : ''}
                                             <button data-testid="btn-style-more"
@@ -3575,18 +3830,20 @@ export class PdfWorkspace extends LitElement {
                                                         this.styleBarExpanded = !this.styleBarExpanded;
                                                     }}>${this.styleBarExpanded ? '‹' : '⋯'}
                                             </button>
+                                            ${this.renderDeleteButton(ann)}
                                         </div>
                                     ` : isSelected && !isText && !isLocked ? html`
                                         <div class="style-popup" data-testid="style-popup" role="toolbar"
                                              aria-label="${i18n.t('styleToolbar')}">
                                             <button data-testid="btn-apply-all"
                                                     aria-label="${i18n.t('applyAll')}"
-                                                    class="style-tool-btn"
+                                                    class="style-tool-btn style-tool-words"
                                                     @click=${(e: Event) => {
                                                         e.stopPropagation();
                                                         this.applyToAllPages(ann.id);
-                                                    }}>📄
+                                                    }}>${ICONS.pages} <span>${i18n.t('allPages')}</span>
                                             </button>
+                                            ${this.renderDeleteButton(ann)}
                                         </div>
                                     ` : ''}
                                     ${!isText ? html`
@@ -3594,7 +3851,7 @@ export class PdfWorkspace extends LitElement {
                                              ?hidden=${!(isSelected && !isLocked)}
                                              @mousedown=${(e: any) => this.startResize(e, ann.id)}
                                              @touchstart=${(e: any) => this.startResize(e, ann.id)}></div>
-                                        <img src="${ann.data}" alt="${ann.type} annotation"
+                                        <img src="${ann.data}" alt="${this.itemName(ann.type)}"
                                              class="draggable-stamp"/>
                                     ` : html`
                                         <span class="text-content" dir="auto"
@@ -3621,6 +3878,7 @@ export class PdfWorkspace extends LitElement {
             ${this.renderProofModal()}
             ${this.renderCustomPromptModal()}
             ${this.renderStampLibraryModal()}
+            ${this.renderItemsSheet()}
             ${this.renderCertificateModal()}
         `;
     }

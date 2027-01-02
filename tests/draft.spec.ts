@@ -45,7 +45,8 @@ test.describe('19. Unfinished work is kept (draft)', () => {
         const card = page.getByTestId('draft-card');
         await expect(card).toBeVisible();
         await expect(card).toContainText('sample_document.pdf');
-        await expect(card).toContainText('1');
+        // One item has its own words, not "1 items" (Arabic says it without a digit).
+        await expect(card).toContainText(/1 item(?!s)|عنصر واحد/);
         const box = (await card.boundingBox())!;
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -62,11 +63,19 @@ test.describe('19. Unfinished work is kept (draft)', () => {
         await expect(page.getByTestId('proof-modal')).toBeVisible();
     });
 
-    test('19.2 Discard removes the draft for good', async ({page}) => {
+    test('19.2 Discard asks for a second tap, then removes the draft for good', async ({page}) => {
         await openSampleAndAddDate(page);
         await draftStored(page);
         await reload(page);
-        await page.getByTestId('btn-draft-discard').click();
+        const discard = page.getByTestId('btn-draft-discard');
+        await discard.click();
+        await expect(page.getByTestId('draft-card'), 'one tap deletes nothing').toBeVisible();
+        await expect(discard).toContainText('Tap again to delete');
+        await page.waitForTimeout(3300); // the question goes away by itself
+        await expect(discard).not.toContainText('Tap again');
+        await discard.click();
+        await expect(page.getByTestId('draft-card')).toBeVisible();
+        await discard.click();
         await expect(page.getByTestId('draft-card')).toBeHidden();
         await page.reload();
         await expect(page.getByTestId('btn-select-file')).toBeVisible();
